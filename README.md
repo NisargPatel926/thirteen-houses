@@ -33,8 +33,13 @@ Space or Enter to confirm, Esc to go back.
   (`src/render/motes.js`).
 - **Sprites** (the hero, trees, banners) are camera-facing billboards. One texel is one screen pixel at
   the focus distance, and they cast real shadows.
-- **Terrain** (`src/world/terrainMesh.js`): a shader blends neighbouring ground types along noisy
-  pixel edges, and water has shoreline foam and glints.
+- **Terrain** (`src/world/terrainMesh.js`): the map is a tile grid, but the ground isn't drawn as
+  square blocks. Each point takes its height from a noise-warped blend of nearby tiles
+  (`surfaceSrc` in `src/world/heightmap.js`), and the mesh is built with marching squares on a grid of
+  4x4 cells per tile, so cliffs, terraces and shorelines follow smooth, wandering contours with straight
+  and 45 degree walls. Kael, townsfolk and plants stand on that same surface. Castles, roads, crop
+  fields and bridges keep their straight edges. A shader blends neighbouring ground types along noisy
+  pixel edges, and water has shoreline foam and glints. Chunks are built a few milliseconds per frame.
 - **Sound** (`src/audio/sound.js`): all music and effects are synthesised with Web Audio, no audio
   files. Music follows the biome, castles, battles, victory and defeat.
 - **Gates and townsfolk** (`src/world/gates.js`, `src/entities/npcs.js`): every castle gate swings open

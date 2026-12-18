@@ -122,8 +122,10 @@ export class Player {
     const k = m.idx(i, j);
     if (m.solid[k]) return null;
     if (m.bridge[k]) return 1.0;
-    if (m.water[k]) return null;
-    return m.height[k];
+    // the ground here may belong to a neighbouring tile (natural edges): stand on whatever is drawn
+    const s = m.surfaceSrc(x, z);
+    if (m.water[s] || m.solid[s]) return null;
+    return m.height[s];
   }
 
   canStand(x, z, fromH) {
