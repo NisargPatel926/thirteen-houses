@@ -18,9 +18,85 @@ const LIP_FOR = {
 
 export const CHUNK = 32;
 
-/** Material shared by every terrain chunk. */
-export function terrainMaterial(atlas) {
-  return new THREE.MeshLambertMaterial({ map: atlas.tex, vertexColors: true });
+/**
+ * Material shared by every terrain chunk. On tile tops, each art pixel looks up its ground type at a
+ * noise-jittered spot, so grass, sand, dirt and snow meet along ragged, organic edges (still on the pixel
+ * grid) instead of square tile seams. Neighbours at a different height don't bleed across cliff edges, and
+ * flagstones and crop fields keep their crisp borders. Cliff faces use their atlas slots as before.
+ */
+export function terrainMaterial(atlas, map) {
+  const mat = new THREE.MeshLambertMaterial({ map: atlas.tex, vertexColors: true });
+  // tile data: R = ground type, G = height in quarter units
+  const { W, H } = map;
+  const data = new Uint8Array(W * H * 4);
+  for (let k = 0; k < W * H; k++) {
+    data[k * 4] = map.type[k];
+    data[k * 4 + 1] = Math.max(0, Math.min(255, Math.round(map.height[k] * 4 + 8)));
+    data[k * 4 + 3] = 255;
+  }
+  const tiles = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
+  tiles.magFilter = tiles.minFilter = THREE.NearestFilter;
+  tiles.needsUpdate = true;
+  const slots = [];
+  for (let t = 0; t < 16; t++) slots.push(new THREE.Vector2(...(SLOT.top[t] ?? SLOT.top[T.GRASS])));
+  const uniforms = {
+    tTiles: { value: tiles },
+    mapSize: { value: new THREE.Vector2(W, H) },
+    atlasGrid: { value: new THREE.Vector2(atlas.cols, atlas.rows) },
+    tilePx: { value: atlas.tile },
+    slots: { value: slots },
+  };
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vTerr;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvTerr = vec3(position.x, position.z, normal.y);");
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        varying vec3 vTerr;
+        uniform sampler2D tTiles;
+        uniform vec2 mapSize, atlasGrid, slots[16];
+        uniform float tilePx;
+        float th(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float vnoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(th(i), th(i + vec2(1, 0)), f.x), mix(th(i + vec2(0, 1)), th(i + vec2(1, 1)), f.x), f.y);
+        }
+        vec4 tileAt(vec2 t) { return texture2D(tTiles, (t + 0.5) / mapSize); }
+        bool crisp(float t) { return t == 6.0 || t == 15.0; } // flagstones, crop fields`,
+      )
+      .replace(
+        "#include <map_fragment>",
+        `#ifdef USE_MAP
+        if (vTerr.z > 0.9) {
+          // the art pixel this fragment belongs to, and the tile it sits on
+          vec2 q = (floor(vTerr.xy * tilePx) + 0.5) / tilePx;
+          vec2 own = floor(q);
+          vec4 me = tileAt(own);
+          vec2 n = vec2(vnoise(q * 1.7), vnoise(q * 1.7 + 31.7)) * 0.75 + vec2(vnoise(q * 4.1 + 7.3), vnoise(q * 4.1 + 19.1)) * 0.35 - 0.55;
+          vec2 pick = floor(q + n);
+          vec4 other = tileAt(pick);
+          float t = me.r * 255.0;
+          if (abs(other.g - me.g) < 0.001 && !crisp(t) && !crisp(other.r * 255.0) && all(greaterThanEqual(pick, vec2(0.0))) && all(lessThan(pick, mapSize)))
+            t = other.r * 255.0;
+          vec2 slot = slots[int(t + 0.5)];
+          vec2 f = fract(q);
+          if (th(own * 1.31) < 0.5) f.x = 1.0 - f.x; // mirrored variants hide the repeat
+          vec2 uvA = vec2((slot.x + f.x) / atlasGrid.x, 1.0 - (slot.y + f.y) / atlasGrid.y);
+          diffuseColor *= texture2D(map, uvA);
+        } else {
+          #include <map_fragment>
+        }
+        #else
+        #include <map_fragment>
+        #endif`,
+      );
+  };
+  mat.customProgramCacheKey = () => "terrain-blend";
+  return mat;
 }
 
 /** The diorama mesh for one CHUNK x CHUNK block of tiles (ci, cj in chunk units). */
@@ -114,19 +190,46 @@ export function buildWater(map, tex) {
   const geo = new THREE.PlaneGeometry(map.W + 40, map.H + 40, 1, 1);
   geo.rotateX(-Math.PI / 2);
   geo.translate(map.W / 2, WATER_LEVEL, map.H / 2);
+  // where the water laps at the land: a soft mask, high on water tiles that touch dry ground
+  const { W, H } = map;
+  const shore = new Uint8Array(W * H * 4);
+  for (let j = 0; j < H; j++)
+    for (let i = 0; i < W; i++) {
+      const k = j * W + i;
+      if (!map.water[k]) continue;
+      let dry = 0;
+      for (let dj = -1; dj <= 1; dj++)
+        for (let di = -1; di <= 1; di++) {
+          const ni = i + di, nj = j + dj;
+          if (ni >= 0 && nj >= 0 && ni < W && nj < H && !map.water[nj * W + ni] && !map.bridge[nj * W + ni]) dry++;
+        }
+      shore[k * 4] = Math.min(255, dry * 70);
+      shore[k * 4 + 3] = 255;
+    }
+  const shoreTex = new THREE.DataTexture(shore, W, H, THREE.RGBAFormat);
+  shoreTex.magFilter = shoreTex.minFilter = THREE.LinearFilter;
+  shoreTex.needsUpdate = true;
   const uniforms = {
     map: { value: tex },
     time: { value: 0 },
-    deep: { value: new THREE.Color("#1a3a52") },
+    tShore: { value: shoreTex },
+    mapSize: { value: new THREE.Vector2(W, H) },
   };
   const mat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, opacity: 0.82, depthWrite: false });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.time = uniforms.time;
+    shader.uniforms.tShore = uniforms.tShore;
+    shader.uniforms.mapSize = uniforms.mapSize;
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec2 vWorldXZ;")
       .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWorldXZ = (modelMatrix * vec4(transformed,1.0)).xz;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vWorldXZ;\nuniform float time;")
+      .replace("#include <common>", `#include <common>
+        varying vec2 vWorldXZ;
+        uniform float time;
+        uniform sampler2D tShore;
+        uniform vec2 mapSize;
+        float wh(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 15731.743); }`)
       .replace(
         "#include <map_fragment>",
         `
@@ -139,6 +242,23 @@ export function buildWater(map, tex) {
         vec4 sampledDiffuseColor = vec4(max(ca.rgb, cb.rgb * 0.95), 1.0);
         diffuseColor *= sampledDiffuseColor;
         `,
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        `#include <opaque_fragment>
+        {
+          // on the 16 px grid: sun glints that twinkle on and off, and surf that breaks along the shore
+          vec2 px = floor(vWorldXZ * 16.0);
+          float g = wh(px);
+          float tw = sin(time * (2.0 + g * 3.0) + g * 40.0);
+          float glint = step(0.985, g) * smoothstep(0.6, 1.0, tw);
+          float sh = texture2D(tShore, vWorldXZ / mapSize).r;
+          float wave = sin(sh * 9.0 - time * 1.6 + wh(floor(vWorldXZ * 2.0)) * 2.0);
+          float foam = step(0.35, sh) * step(0.55, wave + wh(px + 7.0) * 0.5) ;
+          gl_FragColor.rgb += vec3(1.0, 0.96, 0.86) * glint * 1.6;
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.92, 0.96, 1.0), foam * 0.75);
+          gl_FragColor.a = max(gl_FragColor.a, foam * 0.9);
+        }`,
       );
   };
   const mesh = new THREE.Mesh(geo, mat);

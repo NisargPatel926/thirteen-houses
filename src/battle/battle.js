@@ -40,9 +40,10 @@ const ease = (t) => 1 - (1 - t) * (1 - t);
 export const xpToNext = (lv) => Math.round(24 * Math.pow(lv, 1.45));
 
 export class Battle {
-  constructor(heroCanvas, stage) {
+  constructor(heroCanvas, stage, sound = null) {
     this.hero = heroCanvas;
     this.stage = stage;
+    this.sound = sound;
     this.active = false;
     this.fxs = [];
     this.frame = null;
@@ -83,6 +84,13 @@ export class Battle {
     this.co.next();
   }
 
+  sfx(kind) {
+    this.sound?.battle(kind);
+  }
+  ui(kind) {
+    this.sound?.ui(kind);
+  }
+
   // ---- input ---------------------------------------------------------------------------------------
 
   key(code) {
@@ -90,11 +98,12 @@ export class Battle {
     const ok = code === "Space" || code === "Enter" || code === "KeyZ";
     const back = code === "Escape" || code === "Backspace" || code === "KeyX";
     if (this.phase === "menu") {
-      if (code === "ArrowUp") this.menu = (this.menu + COMMANDS.length - 1) % COMMANDS.length;
-      if (code === "ArrowDown") this.menu = (this.menu + 1) % COMMANDS.length;
+      if (code === "ArrowUp") { this.menu = (this.menu + COMMANDS.length - 1) % COMMANDS.length; this.ui("move"); }
+      if (code === "ArrowDown") { this.menu = (this.menu + 1) % COMMANDS.length; this.ui("move"); }
       if (ok) {
         const c = COMMANDS[this.menu];
-        if (c.cost && this.player.stamina < c.cost) { this.say("NOT ENOUGH STAMINA", 1); return; }
+        if (c.cost && this.player.stamina < c.cost) { this.say("NOT ENOUGH STAMINA", 1); this.ui("deny"); return; }
+        this.ui("confirm");
         if (c.id === "attack" || c.id === "power") {
           this.phase = "target";
           const live = this.living();
@@ -106,11 +115,14 @@ export class Battle {
       let i = live.findIndex((e) => e.slot === this.target);
       if (code === "ArrowUp" || code === "ArrowLeft") i = (i + live.length - 1) % live.length;
       if (code === "ArrowDown" || code === "ArrowRight") i = (i + 1) % live.length;
+      if (code.startsWith("Arrow")) this.ui("move");
+      if (ok) this.ui("confirm");
+      if (back) this.ui("back");
       this.target = live[i].slot;
       if (ok) this.choice = { cmd: COMMANDS[this.menu].id, target: live[i] };
       if (back) this.phase = "menu";
     } else if (this.phase === "wait-key") {
-      if (ok) this.phase = "continue";
+      if (ok) { this.phase = "continue"; this.ui("confirm"); }
     }
   }
 
@@ -132,8 +144,11 @@ export class Battle {
     yield 0;
     // alert over Kael's head, then the blade wipe; the scene swaps under the cover
     this.addFx(exclamation, this.kaelX(), this.groundY() - 46, {}, "screen");
+    this.sfx("alert");
     yield* this.wait(0.75);
     this.wipe = createFx(slashWipe, {});
+    this.sfx("wipe");
+    this.sound?.setScene("battle");
     yield* this.wait(0.86);
     // under the cover of the blades: the beasts step out and the camera frames the fight
     this.stage.open(this.player, this.enemies, this.player.shadow.material.map);
@@ -142,6 +157,7 @@ export class Battle {
     let intro = (this.enemies.length > 1 ? "A PACK OF " : "A WILD ") + names.join(" AND ") + (this.enemies.length > 1 ? "!" : " APPEARS!");
     if (textWidth(intro, "big") > this.W - 270) intro = "A PACK OF WILD BEASTS!"; // keep clear of Kael's panel
     this.say(intro, 2);
+    if (this.enemies.some((e) => /bear|boar|hog/.test(e.kind))) this.sfx("roar");
     yield* this.wait(1.1);
 
     const p = this.player;
@@ -164,6 +180,7 @@ export class Battle {
             const chance = Math.max(0.25, Math.min(0.9, 0.55 + (p.spd - avg) * 0.05));
             if (Math.random() < chance) {
               this.say("KAEL SLIPS AWAY", 1.2);
+              this.sfx("flee");
               this.kael.running = this.kael.away = true;
               yield* this.tween(0.5, (t) => (this.kael.offX = t * 90));
               this.result = "fled";
@@ -176,6 +193,7 @@ export class Battle {
             p.stamina = Math.min(p.maxStamina, p.stamina + 15);
             this.say("KAEL BRACES", 1);
             this.addFx(shieldBlock, this.kaelX() - 8, this.groundY() - 16, { flip: true });
+            this.sfx("block");
             yield* this.wait(0.8);
           } else {
             yield* this.kaelStrike(c.target, c.cmd === "power");
@@ -194,6 +212,7 @@ export class Battle {
           yield* this.beastStrike(actor);
           if (p.hp <= 0) {
             this.say("KAEL HAS FALLEN", 3);
+            this.sound?.setScene("defeat");
             this.kael.offX = 0;
             yield* this.tween(0.8, (t) => (this.kael.fall = t));
             this.phase = "defeat";
@@ -249,6 +268,7 @@ export class Battle {
     k.swing = 1;
     if (power) this.addFx(heavyCleave, ex + w * 0.25, ey - h * 0.35, { flip: true });
     else this.addFx(swordSlash, ex + w * 0.22, ey - h * 0.45, { flip: true });
+    this.sfx(power ? "heavy" : "slash");
     yield* this.wait(0.08);
     k.swing = 2;
     yield* this.wait(power ? 0.3 : 0.08);
@@ -271,7 +291,7 @@ export class Battle {
     this.shake = heavy ? 0.3 : 0.15;
     const { x: ex, y: ey, h } = this.epos(e);
     this.addFx(heavy ? bluntHit : hitSpark, ex, ey - h * 0.5, { flip: true });
-    if (crit) this.addFx(critNumber, ex, ey - h - 10, { text: String(dmg), label: "CRIT" });
+    if (crit) { this.addFx(critNumber, ex, ey - h - 10, { text: String(dmg), label: "CRIT" }); this.sfx("crit"); }
     else this.addFx(damageNumber, ex, ey - h - 4, { text: String(dmg) });
     if (e.broken === 0 && e.hp > 0) {
       e.guard = Math.max(0, e.guard - guardDmg);
@@ -279,12 +299,14 @@ export class Battle {
         e.broken = 2; // loses its next turn, recovers on the one after
         this.addFx(critNumber, ex, ey - h - 28, { text: "BREAK", label: "", palette: ["#0a1430", "#14285a", "#204a94", "#3478c8", "#5aa8e8", "#94d0f4", "#d4f0ff", "#ffffff"] });
         this.say(e.name + " IS BROKEN!", 1.4);
+        this.sfx("break");
       }
     }
     yield* this.wait(0.45);
     if (e.hp <= 0) {
       e.dead = true;
       this.addFx(poof, ex, ey - 4, {});
+      this.sfx("poof");
       yield* this.tween(0.4, (t) => (e.alpha = 1 - t));
     }
   }
@@ -298,16 +320,18 @@ export class Battle {
     yield* this.tween(0.2, (t) => (e.offX = dist * t, e.offZ = dz * t));
     const kx = this.kaelX(), ky = this.groundY();
     this.addFx(clawSwipe, kx - 8, ky - 16, {});
+    this.sfx("claw");
     yield* this.wait(0.2);
     const dmg = Math.max(1, Math.round(this.damage(e.atk, p.def, 1) * (k.defending ? 0.5 : 1)));
     p.hp = Math.max(0, p.hp - dmg);
     k.flash = 0.18;
     k.shake = 0.25;
     this.shake = 0.15;
-    if (k.defending) this.addFx(shieldBlock, kx - 8, ky - 16, { flip: true });
+    if (k.defending) { this.addFx(shieldBlock, kx - 8, ky - 16, { flip: true }); this.sfx("block"); }
     else {
       k.hurt = 0.45;
       this.addFx(hitSpark, kx, ky - 18, {});
+      this.sfx("hit");
     }
     this.addFx(damageNumber, kx, ky - 38, { text: String(dmg) });
     yield* this.tween(0.25, (t) => (e.offX = dist * (1 - t), e.offZ = dz * (1 - t)));
@@ -320,6 +344,7 @@ export class Battle {
     const xp = this.enemies.reduce((s, e) => s + e.xp, 0);
     p.xp += xp;
     this.phase = "victory";
+    this.sound?.setScene("victory");
     this.spoils = { xp, levels: [] };
     while (p.xp >= xpToNext(p.level)) {
       p.xp -= xpToNext(p.level);
@@ -328,7 +353,10 @@ export class Battle {
       p.hp = p.maxHp; p.stamina = p.maxStamina;
       this.spoils.levels.push(p.level);
     }
-    if (this.spoils.levels.length) this.addFx(levelUp, this.kaelX(), this.groundY() - 6, { text: "LEVEL UP!" });
+    if (this.spoils.levels.length) {
+      this.addFx(levelUp, this.kaelX(), this.groundY() - 6, { text: "LEVEL UP!" });
+      this.sfx("levelup");
+    }
     yield* this.wait(0.6);
     yield* this.waitKey();
     this.result = "victory";
@@ -484,7 +512,7 @@ export class Battle {
         ctx.fillStyle = a.kael ? "#5c1014" : dead ? "#2a2226" : "#2a2030";
         ctx.fillRect(x, 6, 16, 10);
         ctx.globalAlpha = dead ? 0.3 : 1;
-        if (a.kael) ctx.drawImage(this.hero, 0, 0, CELL_W, 16, x + 3, 6, 10, 7);
+        if (a.kael) ctx.drawImage(this.hero, 6, 2, 20, 14, x + 1, 6, 14, 10); // Kael's hooded face
         else ctx.drawImage(a.art, x + 1, 7, 14, Math.round((14 * a.art.height) / a.art.width));
         ctx.globalAlpha = 1;
         x += 20;

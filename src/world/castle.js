@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { MESA, flatten, markSolid, clearSolid, T } from "./heightmap.js";
-import { stoneWallTexture, stoneTopTexture, roofTexture, woodTexture, gateTexture, Pix, pixelTexture } from "./textures.js";
+import { stoneWallTexture, stoneTopTexture, roofTexture, woodTexture, Pix, pixelTexture } from "./textures.js";
 import { drawSigil } from "../ui/sigils.js";
 import { PX } from "../config.js";
 
@@ -181,14 +181,7 @@ export function buildCastle(map, scene) {
     group.add(m);
   }
 
-  // the gate: a door plane set into the arch
-  {
-    const g = new THREE.PlaneGeometry(2, 3);
-    g.translate(cx, top + 1.5, Z1 + 0.71);
-    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: gateTexture() }));
-    m.receiveShadow = true;
-    group.add(m);
-  }
+  // (the gate's doors are built by world/gates.js so they can swing open)
 
   // banners on the front wall and the gatehouse
   const banTex = bannerTexture("#a3222a", "#5c1014");
@@ -220,7 +213,7 @@ export function buildCastle(map, scene) {
   return {
     group,
     towerTops,
-    gate: { x: cx, y: top, z: Z1 + 0.75 },
+    gate: { x: cx, y: top, z: Z1 + 0.75, door: Z1 + 0.71, scale: 1 },
     courtyard: { x: cx, y: top, z: (kz1 + Z1) / 2 + 0.5 },
     spawn: { x: cx + 0.5, z: Z1 + 4.5 },
     bounds: { X0, X1, Z0, Z1 },

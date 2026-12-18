@@ -10,7 +10,8 @@ Martian canyon valley. You play Kael of House Mars.
 
 Then open http://localhost:5173.
 
-**Controls:** arrow keys to walk, Space to sprint (uses stamina), M to open the full map.
+**Controls:** arrow keys to walk, Space to sprint (uses stamina), Z to jump (up ledges too tall to
+step onto), M to open the full map, N to mute or unmute sound.
 Walking through tall grass can start a fight with wild beasts. In battle: arrows to choose,
 Space or Enter to confirm, Esc to go back.
 
@@ -24,13 +25,20 @@ Space or Enter to confirm, Esc to go back.
 
 - **three.js** renders the world as a diorama. The valley is a 480x368 tile heightmap in half-unit
   terraces, streamed in 32-tile chunks around the player, with temperate, cold, snow, ash and desert biomes, with pixel-art textures drawn in code (`src/world/`).
-- **HD-2D look** (`src/render/post.js`): the scene renders at about 240 px tall (`minInternalH` in `src/config.js`) and is upscaled with
-  integer scaling. A final pass at screen resolution mixes the crisp pixels with a smooth blurred copy
+- **HD-2D look** (`src/render/post.js`): art pixels are sized so the view is about 240 of them tall
+  (`minInternalH` in `src/config.js`), but the 3D scene renders at full screen resolution: textures stay
+  nearest-sampled pixel art while lighting, shadows and edges are smooth. A final pass mixes the scene with a smooth blurred copy
   by depth (tilt-shift depth of field), then adds screen-space ambient occlusion, bloom, light shafts, a filmic
   grade, a vignette and a light ordered dither. Drifting motes (dust, snow, embers, sand) follow the biome
   (`src/render/motes.js`).
 - **Sprites** (the hero, trees, banners) are camera-facing billboards. One texel is one screen pixel at
   the focus distance, and they cast real shadows.
+- **Terrain** (`src/world/terrainMesh.js`): a shader blends neighbouring ground types along noisy
+  pixel edges, and water has shoreline foam and glints.
+- **Sound** (`src/audio/sound.js`): all music and effects are synthesised with Web Audio, no audio
+  files. Music follows the biome, castles, battles, victory and defeat.
+- **Gates and townsfolk** (`src/world/gates.js`, `src/entities/npcs.js`): every castle gate swings open
+  when Kael or a townsperson walks up to it. Each house has a gate guard and walkers going in and out.
 - **pixelfx** (github:patch-gg/pixelfx) drives the braziers, torches, campfire, birds and butterflies.
   Each effect draws into its own pixel frame. Its colour and light buffers are uploaded as textures on
   two planes in the 3D scene, so the effects get depth testing, fog, depth of field and bloom like

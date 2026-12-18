@@ -208,13 +208,11 @@ function gatehouse(c, Z1, gh, { roof = "crenel", roofH = 1.6, mat = "wall", door
     kit.add("roof", r);
     kit.add(mat, g);
   }
-  const door = new THREE.PlaneGeometry(2, 3 * doorScale);
-  door.translate(cx, y + 1.5 * doorScale, Z1 + 0.71);
-  kit.add("gate", door);
+  // the doors themselves are built by world/gates.js so they can swing open
   markSolid(map, cx - 3.1, Z1 - 1.3, cx - 1.5, Z1 + 0.7);
   markSolid(map, cx + 1.5, Z1 - 1.3, cx + 3.1, Z1 + 0.7);
   clearSolid(map, cx - 1.5, Z1 - 1.3, cx + 1.5, Z1 + 1);
-  c.gate = { x: cx, y, z: Z1 + 0.75 };
+  c.gate = { x: cx, y, z: Z1 + 0.75, door: Z1 + 0.71, scale: doorScale };
   c.gateTop = y + gh;
   c.banners.push([cx - 2.3, y + gh, Z1 + 0.72], [cx + 2.3, y + gh, Z1 + 0.72]);
   c.fx.push({ kind: "torch", x: cx - 1.25, y: y + 1.6, z: Z1 + 0.8, light: { intensity: 8, distance: 6, dy: 0.6 } });

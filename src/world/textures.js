@@ -342,22 +342,41 @@ export function woodTexture() {
 
 export function gateTexture() {
   // iron-banded oak doors under a dark arch, 32x48 = 2x3 units
+  const { frame, leaves } = gatePixels();
   const p = new Pix(32, 48);
-  p.rect(0, 0, 32, 48, "#140c0a");
-  for (let x = 2; x < 30; x++)
-    for (let y = 8; y < 48; y++) {
+  p.ctx.drawImage(frame, 0, 0);
+  p.ctx.drawImage(leaves, 0, 0);
+  return pixelTexture(p.c);
+}
+
+/**
+ * The castle gate in two layers, 32x48 = 2x3 units: the dark spandrels of the arch (a fixed frame) and the
+ * two oak leaves (left half and right half) that swing open.
+ */
+export function gateTextures() {
+  const { frame, leaves } = gatePixels();
+  return { frame: pixelTexture(frame), leaves: pixelTexture(leaves) };
+}
+
+function gatePixels() {
+  const f = new Pix(32, 48), p = new Pix(32, 48);
+  for (let x = 0; x < 32; x++)
+    for (let y = 0; y < 48; y++) {
       const dx = x - 16, archY = 8 + 7 - Math.sqrt(Math.max(0, 14 * 14 - dx * dx)) * 0.5;
-      if (y < archY + 3) continue;
+      if (x < 2 || x > 29 || y < archY + 3) {
+        f.set(x, y, "#140c0a");
+        continue;
+      }
       let c = x % 4 === 0 ? "#2a160c" : x % 4 === 1 ? "#5e3a20" : "#4a2c18";
       if (y % 12 === 4 || y % 12 === 5) c = y % 12 === 4 ? "#6a6470" : "#2e2a34";
-      if (x === 16) c = "#140c0a";
+      if (x === 15 || x === 16) c = x === 15 ? "#3a2214" : "#140c0a"; // where the two leaves meet
       p.set(x, y, c);
     }
   // rivets
-  for (let y = 4; y < 48; y += 12) for (let x = 4; x < 30; x += 5) p.set(x, y, "#a8a2b0");
+  for (let y = 4; y < 48; y += 12) for (let x = 4; x < 30; x += 5) if (p.get(x, y)) p.set(x, y, "#a8a2b0");
   // ring handles
-  p.set(13, 30, "#c9a24a"); p.set(18, 30, "#c9a24a");
-  return pixelTexture(p.flush());
+  p.set(13, 30, "#c9a24a"); p.set(13, 31, "#8a6a2a"); p.set(18, 30, "#c9a24a"); p.set(18, 31, "#8a6a2a");
+  return { frame: f.flush(), leaves: p.flush() };
 }
 
 // The animated water: a ramp of blues with sparkle lines, scrolled in a shader.

@@ -14,7 +14,7 @@ export class ChunkStreamer {
     this.atlas = atlas;
     this.scene = scene;
     this.flora = flora;
-    this.mat = terrainMaterial(atlas);
+    this.mat = terrainMaterial(atlas, map);
     this.CW = Math.ceil(map.W / CHUNK);
     this.CH = Math.ceil(map.H / CHUNK);
     this.built = new Map(); // chunk index -> mesh

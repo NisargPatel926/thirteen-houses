@@ -1,6 +1,8 @@
-// The HD-2D look. The scene renders at a low internal resolution (crisp pixels), then a final pass at
-// screen resolution mixes the nearest-sampled pixels with a smooth blurred copy by depth (tilt-shift
-// depth of field), adds a soft bloom, light shafts, a warm grade, a vignette, and an ordered dither.
+// The HD-2D look. The 3D world renders at full screen resolution: the pixel-art textures and sprites are
+// nearest-sampled, so each texel stays a crisp block of screen pixels, while lighting, shadow edges, fog,
+// depth of field and geometry edges are smooth and high resolution. Blur and bloom work on smaller copies.
+// The final pass adds ambient occlusion, tilt-shift depth of field, bloom, light shafts, a filmic grade
+// and a vignette.
 
 import * as THREE from "three";
 
@@ -37,7 +39,8 @@ const BRIGHT = /* glsl */ `
 const FINAL = /* glsl */ `
   varying vec2 vUv;
   uniform sampler2D tScene, tDepth, tBlur, tBloom;
-  uniform vec2 res;           // internal resolution
+  uniform vec2 res;           // render resolution
+  uniform float ss;           // screen pixels per art pixel
   uniform float near, far, focusDist, focusBand, focusRange, aspect, time, bloomK, dofK, aoK;
   uniform vec3 shaftColor;
 
@@ -62,7 +65,7 @@ const FINAL = /* glsl */ `
     for (int k = 0; k < 12; k++) {
       float a = float(k) * 2.399 + 0.6;
       float rr = r * (0.35 + 0.65 * fract(float(k) * 0.618));
-      vec2 o = vec2(cos(a), sin(a)) * rr / res;
+      vec2 o = vec2(cos(a), sin(a)) * rr * ss / res;
       float n = linDepth(texture2D(tDepth, pix + o).x);
       float dz = d - n;
       occ += smoothstep(0.04, 0.35, dz) * smoothstep(2.2, 0.8, dz);
@@ -94,7 +97,8 @@ const FINAL = /* glsl */ `
     col += shaftColor * shaft * 0.12;
 
     // filmic shoulder for the highlights (lamps and bloom roll off instead of clipping), then display gamma
-    col = col / (1.0 + col * 0.28) * 1.18;
+    col *= 1.12;                                                    // exposure
+    col = col / (1.0 + col * 0.26) * 1.16;
     col = pow(max(col, 0.0), vec3(1.0 / 2.2));
     // the HD-2D grade: crushed, slightly cool shadows, warm glowing mids and highlights, rich colour
     col = col * col * (3.0 - 2.0 * col) * 0.55 + col * 0.45;   // partial S-curve: contrast
@@ -105,11 +109,10 @@ const FINAL = /* glsl */ `
 
     vec2 vc = (vUv - 0.5) * vec2(aspect * 0.7, 1.0);
     float vig = smoothstep(0.9, 0.25, length(vc));
-    col *= mix(0.35, 1.0, vig);
+    col *= mix(0.62, 1.0, vig);
 
-    // a light ordered dither snapped to the pixel grid: 8-bit grain without banding
-    float levels = 48.0;
-    col = floor(col * levels + 0.5 + bayer4(ip) * 0.9) / levels;
+    // a whisper of ordered dither on the art-pixel grid, against banding in the sky and fog
+    col += bayer4(floor(ip / ss)) * (1.0 / 255.0);
     gl_FragColor = vec4(col, 1.0);
   }
 `;
@@ -132,7 +135,7 @@ export class Post {
       fragmentShader: FINAL,
       uniforms: {
         tScene: { value: null }, tDepth: { value: null }, tBlur: { value: null }, tBloom: { value: null },
-        res: { value: new THREE.Vector2() }, near: { value: 1 }, far: { value: 100 },
+        res: { value: new THREE.Vector2() }, ss: { value: 1 }, near: { value: 1 }, far: { value: 100 },
         focusDist: { value: 30 }, focusBand: { value: 3 }, focusRange: { value: 14 },
         aspect: { value: 1 }, time: { value: 0 }, bloomK: { value: 1.1 }, dofK: { value: 1 }, aoK: { value: 0.85 },
         shaftColor: { value: new THREE.Color("#ffd6a0") },
@@ -141,14 +144,16 @@ export class Post {
     this.targets = null;
   }
 
-  setSize(iw, ih) {
+  /** iw x ih: the art-pixel resolution; ss: screen pixels per art pixel (the scene renders at iw*ss x ih*ss). */
+  setSize(iw, ih, ss = 1) {
     if (this.targets) Object.values(this.targets).forEach((t) => t.dispose());
     const opts = (w, h, filter) => {
       const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, minFilter: filter, magFilter: filter, depthBuffer: false });
       return rt;
     };
-    const scene = new THREE.WebGLRenderTarget(iw, ih, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-    scene.depthTexture = new THREE.DepthTexture(iw, ih);
+    const fw = iw * ss, fh = ih * ss;
+    const scene = new THREE.WebGLRenderTarget(fw, fh, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, samples: 0 });
+    scene.depthTexture = new THREE.DepthTexture(fw, fh);
     scene.depthTexture.type = THREE.UnsignedIntType;
     const hw = Math.max(1, iw >> 1), hh = Math.max(1, ih >> 1);
     const qw = Math.max(1, iw >> 2), qh = Math.max(1, ih >> 2);
@@ -158,7 +163,8 @@ export class Post {
       qA: opts(qw, qh, THREE.LinearFilter), qB: opts(qw, qh, THREE.LinearFilter),
     };
     this.iw = iw; this.ih = ih;
-    this.finalMat.uniforms.res.value.set(iw, ih);
+    this.finalMat.uniforms.res.value.set(fw, fh);
+    this.finalMat.uniforms.ss.value = ss;
   }
 
   pass(mat, target) {

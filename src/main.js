@@ -1,20 +1,23 @@
 // Thirteen Houses: The Proving. Boots the valley, House Mars's castle, Kael, and the HD-2D renderer.
 
 import * as THREE from "three";
-import { CAMERA, PX, WORLD_W, WORLD_H } from "./config.js";
+import { CAMERA, PX, WORLD_W, WORLD_H, HOUSES } from "./config.js";
 import { buildHeightmap } from "./world/heightmap.js";
 import { buildTerrainAtlas, waterTexture } from "./world/textures.js";
 import { buildWater } from "./world/terrainMesh.js";
 import { buildCastle } from "./world/castle.js";
 import { buildFortresses, buildBridges } from "./world/fortress.js";
 import { ChunkStreamer } from "./world/chunks.js";
+import { Gates } from "./world/gates.js";
 import { buildFlora } from "./world/flora.js";
 import { FxLayer } from "./render/fxLayer.js";
 import { Post } from "./render/post.js";
 import { Motes } from "./render/motes.js";
 import { Player } from "./entities/player.js";
+import { Townsfolk } from "./entities/npcs.js";
 import { Hud } from "./ui/hud.js";
 import { Battle } from "./battle/battle.js";
+import { Sound } from "./audio/sound.js";
 import { BattleStage } from "./battle/stage.js";
 import { rollEncounter, makeBeast } from "./battle/beasts.js";
 import { PLAYER } from "./config.js";
@@ -32,20 +35,22 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
-const HAZE = new THREE.Color("#c99a78");
+const HAZE = new THREE.Color("#e2c6a4"); // a bright, sunlit distance
 scene.background = HAZE;
 scene.fog = new THREE.Fog(HAZE, 60, 130);
 
 // --- light: a low afternoon sun from the south-west, warm sky, rust-red bounce from the ground
-const hemi = new THREE.HemisphereLight("#ffe6c8", "#6a3a2a", 1.35);
+// sky fill is cool (blue-violet shadows, as in HD-2D daylight), the bounce from the ground warm
+const hemi = new THREE.HemisphereLight("#c8d2f4", "#8a5a40", 1.5);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight("#ffd8a6", 2.6);
+const sun = new THREE.DirectionalLight("#ffe0b0", 3.3);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(4096, 4096);
 const sc = sun.shadow.camera;
 sc.left = -34; sc.right = 34; sc.top = 34; sc.bottom = -34; sc.near = 1; sc.far = 120;
 sun.shadow.bias = -0.0006;
 sun.shadow.normalBias = 0.03;
+sun.shadow.radius = 2.5; // soft shadow edges
 scene.add(sun, sun.target);
 const SUN_OFFSET = new THREE.Vector3(-36, 40, 9);
 
@@ -54,6 +59,16 @@ const map = buildHeightmap();
 const castle = buildCastle(map, scene);
 const forts = buildFortresses(map, scene);
 buildBridges(map, scene);
+// sound: everything is synthesised; the browser lets it start on the first key or click
+const sound = new Sound();
+sound.setScene("field");
+const unlockSound = () => sound.unlock();
+window.addEventListener("keydown", unlockSound);
+window.addEventListener("pointerdown", unlockSound);
+// every castle gate swings open when someone walks up to it
+const gates = new Gates(scene);
+gates.add(castle.gate.x, castle.gate.y, castle.gate.door, castle.gate.scale, "mars");
+for (const f of forts.list) gates.add(f.gate.x, f.gate.y, f.gate.door, f.gate.scale, f.house.id);
 const atlas = buildTerrainAtlas();
 const water = buildWater(map, waterTexture());
 scene.add(water);
@@ -87,6 +102,11 @@ const spawn = params.has("x")
   ? { x: +params.get("x"), z: +params.get("z") }
   : visitFort ? { x: visitFort.gate.x + 0.5, z: visitFort.gate.z + 4 } : saved ?? castle.spawn;
 const player = new Player(scene, map, pitch, spawn);
+// guards at every gate, and townsfolk in each house's livery walking in and out
+const folk = new Townsfolk(scene, map, pitch, [
+  { house: HOUSES.find((h) => h.id === "mars"), gate: castle.gate },
+  ...forts.list.map((f) => ({ house: f.house, gate: f.gate })),
+]);
 player.stats = window.claude?.hot?.data?.stats;
 chunks.update(player.pos.x, player.pos.z, true);
 
@@ -100,7 +120,7 @@ const hud = new Hud(hudCanvas, map);
 
 // --- wild encounters: walking through tall grass, every so many tiles a beast springs out
 const stage = new BattleStage(scene, pitch, map, camera, flora);
-const battle = new Battle(player.sheetCanvas, stage);
+const battle = new Battle(player.sheetCanvas, stage, sound);
 const homeX = castle.spawn.x, homeZ = castle.spawn.z;
 const nextEncounter = () => PLAYER.encounterEvery[0] + Math.random() * (PLAYER.encounterEvery[1] - PLAYER.encounterEvery[0]);
 let encounterAt = nextEncounter();
@@ -136,7 +156,10 @@ function resize() {
   renderer.setSize(w, h, false);
   const scale = Math.max(1, Math.floor(h / (CAMERA.minInternalH * ZOOM)));
   const iw = Math.ceil(w / scale), ih = Math.ceil(h / scale);
-  post.setSize(iw, ih);
+  // the world renders at full resolution (capped for slow GPUs); the HUD stays at art-pixel scale
+  const ss = Math.min(scale, Math.max(1, Math.floor(2400 / iw)));
+  post.setSize(iw, ih, ss);
+  motes.mat.size = ss; // a mote is one art pixel
   hud.resize(iw, ih);
   camera.aspect = iw / ih;
   camDist = ih / PX / (2 * Math.tan(THREE.MathUtils.degToRad(CAMERA.fov / 2)));
@@ -157,7 +180,8 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   keys.add(e.code);
-  if (e.code === "KeyM") hud.showMap = !hud.showMap;
+  if (e.code === "KeyM") { hud.showMap = !hud.showMap; sound.ui("map"); }
+  if (e.code === "KeyN") sound.toggleMute();
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 window.addEventListener("blur", () => keys.clear());
@@ -171,14 +195,32 @@ const timer = new THREE.Timer();
 timer.connect(document);
 let time = 0;
 let framing = false;
+
+// what plays where: castle airs near any stronghold's gate, otherwise the region's own theme
+const BIOME_MUSIC = ["field", "cold", "snow", "ash", "desert", "field"];
+const allGates = [castle.gate, ...forts.list.map((f) => f.gate)];
+function musicFor() {
+  const P = player.pos;
+  if (allGates.some((g) => Math.abs(g.x - P.x) < 20 && Math.abs(g.z - 4 - P.z) < 16)) return "castle";
+  const i = Math.floor(P.x), j = Math.floor(P.z);
+  return map.inside(i, j) ? BIOME_MUSIC[map.biome[map.idx(i, j)]] ?? "field" : "field";
+}
 function frame() {
   timer.update();
   const dt = Math.min(0.05, timer.getDelta());
   time += dt;
 
+  sound.update(dt);
   if (battle.active) battle.update(dt);
   else {
+    sound.setScene(musicFor());
     player.update(dt, keys);
+    for (const e of player.events) {
+      if (e.type === "step") sound.step(e.surface);
+      else if (e.type === "jump") sound.jump();
+      else if (e.type === "land") sound.land(e.surface, e.hard);
+    }
+    player.events.length = 0;
     checkEncounter(dt);
   }
   hud.update(dt, player);
@@ -203,6 +245,11 @@ function frame() {
 
   water.userData.uniforms.time.value = time;
   chunks.update(player.pos.x, player.pos.z);
+  folk.update(dt, player.pos);
+  gates.update(dt, [player.pos, ...folk.positions()], (g, open) => {
+    // only creak where Kael can hear it
+    if (Math.hypot(g.x - player.pos.x, g.z - player.pos.z) < 24) sound.door(open);
+  });
   flora.update(time);
   fx.update(dt, time, player.pos);
   motes.update(dt, time, player.pos, map);
@@ -216,7 +263,7 @@ requestAnimationFrame(frame);
 
 // handy in the console: __game.player.pos, __game.teleport(x, z)
 window.__game = {
-  player, map, castle, forts, scene, camera, renderer, fx, chunks, battle, stage,
+  player, map, castle, forts, folk, gates, sound, scene, camera, renderer, fx, chunks, battle, stage,
   /** Start a fight now: __game.fight("wolf", "wolf") */
   fight(...kinds) {
     startBattle(kinds.map((k) => makeBeast(k, 1)));

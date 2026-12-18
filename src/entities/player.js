@@ -1,12 +1,25 @@
-// Kael: arrow keys to walk, Space to sprint (drains stamina), tile collision with step-up limits, a facing-aware
-// walk cycle, a soft blob shadow plus a real cast shadow, and dust kicked up when sprinting.
+// Kael: arrow keys to walk, Space to sprint (drains stamina), Z to jump (up ledges too high to step onto),
+// tile collision with step-up limits, a facing-aware walk cycle, a soft blob shadow plus a real cast shadow,
+// and dust kicked up when sprinting. Footsteps, jumps and landings are queued in `events` for the sound.
 
 import * as THREE from "three";
 import { buildHeroSheet, CELL_W, CELL_H, COLS, ROWS, ROW } from "./heroSprite.js";
 import { Pix, pixelTexture } from "../world/textures.js";
 import { PLAYER, PX } from "../config.js";
+import { T } from "../world/heightmap.js";
 
 const STEP = 0.55; // highest ledge you can walk up or down
+const JUMP_V = 8.6; // take-off speed: clears ledges about 1.4 high
+const GRAVITY = 26;
+
+// what Kael's feet sound like on each kind of ground
+const SURFACE = {
+  [T.GRASS]: "grass", [T.GRASS_DRY]: "grass", [T.FOREST]: "grass", [T.FIELD]: "grass", [T.TUNDRA]: "grass",
+  [T.SOIL]: "dirt", [T.ROAD]: "dirt", [T.RIVERBED]: "dirt",
+  [T.SAND]: "sand", [T.DUNE]: "sand",
+  [T.ROCK]: "stone", [T.ROCK_LIGHT]: "stone", [T.PAVE]: "stone", [T.ICE]: "stone",
+  [T.SNOW]: "snow", [T.ASH]: "ash",
+};
 const RADIUS = 0.28;
 
 function dustTexture() {
@@ -47,7 +60,11 @@ export class Player {
     this.def = PLAYER.def;
     this.spd = PLAYER.spd;
     this.brushWalked = 0; // tiles walked through tall grass since the last fight
-    this.pose = null; // in battle: { row, col, dx (screen px), dz (tiles), tilt } set by the fight
+    this.pose = null;
+    this.vy = 0;
+    this.air = false; // in the middle of a jump
+    this.jumpHeld = false;
+    this.events = []; // { type: "step" | "jump" | "land", surface, hard } // in battle: { row, col, dx (screen px), dz (tiles), tilt } set by the fight
 
     const sheet = buildHeroSheet();
     this.sheetCanvas = sheet.canvas;
@@ -112,9 +129,20 @@ export class Player {
   canStand(x, z, fromH) {
     for (const [dx, dz] of [[-RADIUS, -RADIUS * 0.6], [RADIUS, -RADIUS * 0.6], [-RADIUS, RADIUS * 0.6], [RADIUS, RADIUS * 0.6]]) {
       const h = this.groundAt(x + dx, z + dz);
-      if (h === null || Math.abs(h - fromH) > STEP) return false;
+      if (h === null) return false;
+      // in the air: anything below the feet will do (fall onto it); on foot: small steps only
+      if (this.air ? h > this.pos.y + 0.12 : Math.abs(h - fromH) > STEP) return false;
     }
     return true;
+  }
+
+  /** The sound of the ground under Kael. */
+  surface() {
+    const i = Math.floor(this.pos.x), j = Math.floor(this.pos.z), m = this.map;
+    if (!m.inside(i, j)) return "dirt";
+    const k = m.idx(i, j);
+    if (m.bridge[k]) return "wood";
+    return SURFACE[m.type[k]] ?? "dirt";
   }
 
   update(dt, input) {
@@ -124,6 +152,16 @@ export class Player {
     if (input.has("ArrowLeft")) dx -= 1;
     if (input.has("ArrowRight")) dx += 1;
     this.moving = dx !== 0 || dz !== 0;
+
+    // jump on a fresh press of Z, from the ground
+    const jump = input.has("KeyZ");
+    if (jump && !this.jumpHeld && !this.air) {
+      this.air = true;
+      this.vy = JUMP_V;
+      this.jumpFrom = this.pos.y;
+      this.events.push({ type: "jump" });
+    }
+    this.jumpHeld = jump;
 
     const wantSprint = input.has("Space") && this.moving;
     if (this.exhausted && this.stamina > this.maxStamina * 0.3) this.exhausted = false;
@@ -153,7 +191,11 @@ export class Player {
       // facing: horizontal wins on diagonals, like most 2D RPGs
       if (dx !== 0) this.facing = dx > 0 ? "right" : "left";
       else this.facing = dz > 0 ? "down" : "up";
+      const before = Math.floor(this.anim);
       this.anim += dt * (this.sprinting ? 13 : 8);
+      // a footfall on each contact frame of the walk cycle
+      const f = Math.floor(this.anim);
+      if (f !== before && f % 2 === 0 && !this.air) this.events.push({ type: "step", surface: this.surface() });
 
       if (this.sprinting) {
         this.dustTimer -= dt;
@@ -168,7 +210,23 @@ export class Player {
     }
 
     const g = this.groundAt(this.pos.x, this.pos.z);
-    if (g !== null) this.pos.y += (g - this.pos.y) * Math.min(1, dt * 16);
+    if (this.air) {
+      this.vy -= GRAVITY * dt;
+      this.pos.y += this.vy * dt;
+      this.peak = Math.max(this.peak ?? this.pos.y, this.pos.y);
+      if (g !== null && this.pos.y <= g && this.vy <= 0) {
+        this.events.push({ type: "land", surface: this.surface(), hard: this.peak - g > 1.6 });
+        this.pos.y = g;
+        this.vy = 0;
+        this.air = false;
+        this.peak = undefined;
+      }
+    } else if (g !== null) {
+      // walking off a ledge too tall to step down: fall
+      if (this.pos.y - g > STEP) { this.air = true; this.vy = 0; }
+      else this.pos.y += (g - this.pos.y) * Math.min(1, dt * 16);
+    }
+    this.groundY = g ?? this.pos.y;
 
     // dust
     for (const d of this.dust) {
@@ -202,7 +260,7 @@ export class Player {
   place() {
     const pose = this.pose;
     const row = pose ? pose.row : ROW[this.facing];
-    const col = pose ? pose.col : this.moving ? Math.floor(this.anim) % 4 : 4 + (Math.floor(this.anim) % 2);
+    const col = pose ? pose.col : this.air ? 1 : this.moving ? Math.floor(this.anim) % 4 : 4 + (Math.floor(this.anim) % 2);
     this.tex.offset.set(col / COLS, 1 - (row + 1) / ROWS);
     // snap to the pixel grid so the sprite never shimmers between texels
     const snap = (v) => Math.round(v * PX) / PX;
@@ -211,6 +269,10 @@ export class Player {
     const y = pose ? this.groundAt(x, z) ?? this.pos.y : this.pos.y;
     this.sprite.position.set(snap(x), snap(y), snap(z));
     this.sprite.rotation.z = pose?.tilt ?? 0;
-    this.shadow.position.set(x, y + 0.02, z + 0.05);
+    // the shadow stays on the ground and shrinks as Kael rises
+    const gy = pose ? y : this.groundY ?? y;
+    this.shadow.position.set(x, gy + 0.02, z + 0.05);
+    const lift = Math.max(0, y - gy);
+    this.shadow.scale.setScalar(Math.max(0.45, 1 - lift * 0.35));
   }
 }

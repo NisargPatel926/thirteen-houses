@@ -203,7 +203,7 @@ export class Hud {
     text(ctx, "M  MAP", mx, my - 10, "mini", GOLD);
 
     // --- controls
-    text(ctx, "ARROWS MOVE   SPACE SPRINT", 8, H - 12, "mini", "#e8d8bc");
+    text(ctx, "ARROWS MOVE   SPACE SPRINT   Z JUMP   N SOUND", 8, H - 12, "mini", "#e8d8bc");
 
     // --- full map
     if (this.showMap) this.drawFullMap(player, time);

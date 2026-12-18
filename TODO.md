@@ -41,9 +41,13 @@
 - [ ] Weather (dust storms for Mars, rain)
 - [ ] Fade or cut away terrain that hides the player (tall mountains south of the camera)
 - [ ] Floating citadel in the sky above the canyon
+- [x] Gates swing open for Kael and townsfolk
+- [x] Jumping (Z) up ledges and onto higher terrain
+- [ ] Townsfolk with dialogue; house soldiers patrolling between strongholds
 
 ## Tech and polish
-- [ ] Audio: music per region, footsteps, fire crackle
+- [x] Audio: music per region, castles and battles, footsteps per surface, menu and battle effects
+- [ ] Audio: fire crackle near braziers, ambient birds and wind
 - [ ] Gamepad and touch controls
 - [ ] Save/load
 - [ ] Code-split three.js chunk; cap pixelfx effects updated per frame
