@@ -9,7 +9,7 @@ import { drawSigil } from "../ui/sigils.js";
 import { PX } from "../config.js";
 
 // Box with world-scaled UVs so stone courses keep one size everywhere (texture covers `tw` units).
-function box(w, h, d, x, y, z, tw = 2) {
+export function box(w, h, d, x, y, z, tw = 2) {
   const g = new THREE.BoxGeometry(w, h, d);
   const uv = g.attributes.uv, n = g.attributes.normal;
   for (let k = 0; k < uv.count; k++) {
@@ -21,7 +21,7 @@ function box(w, h, d, x, y, z, tw = 2) {
   return g;
 }
 
-function cylinder(r, h, x, y, z, seg = 14, tw = 2) {
+export function cylinder(r, h, x, y, z, seg = 14, tw = 2) {
   const g = new THREE.CylinderGeometry(r, r, h, seg, 1, true);
   const uv = g.attributes.uv;
   for (let k = 0; k < uv.count; k++) uv.setXY(k, (uv.getX(k) * 2 * Math.PI * r) / tw, (uv.getY(k) * h) / tw);
@@ -29,7 +29,7 @@ function cylinder(r, h, x, y, z, seg = 14, tw = 2) {
   return g;
 }
 
-function disc(r, x, y, z, seg = 14) {
+export function disc(r, x, y, z, seg = 14) {
   const g = new THREE.CircleGeometry(r, seg);
   g.rotateX(-Math.PI / 2);
   const uv = g.attributes.uv;
@@ -39,7 +39,7 @@ function disc(r, x, y, z, seg = 14) {
 }
 
 // merlons along a straight wall top
-function crenels(x0, z0, x1, z1, y, thick = 0.5, size = 0.5, gap = 0.5) {
+export function crenels(x0, z0, x1, z1, y, thick = 0.5, size = 0.5, gap = 0.5) {
   const out = [];
   const len = Math.hypot(x1 - x0, z1 - z0);
   const n = Math.floor(len / (size + gap));
@@ -54,7 +54,7 @@ function crenels(x0, z0, x1, z1, y, thick = 0.5, size = 0.5, gap = 0.5) {
   return out;
 }
 
-function ringCrenels(cx, cz, r, y, count = 12) {
+export function ringCrenels(cx, cz, r, y, count = 12) {
   const out = [];
   for (let k = 0; k < count; k++) {
     const a = (k / count) * Math.PI * 2;
@@ -67,7 +67,7 @@ function ringCrenels(cx, cz, r, y, count = 12) {
 }
 
 // A hanging banner with the wolf: plane sprite with its own pixel texture.
-function bannerTexture(color, dark) {
+export function bannerTexture(color, dark, sigil = "wolf") {
   const p = new Pix(14, 30);
   for (let y = 0; y < 30; y++)
     for (let x = 0; x < 14; x++) {
@@ -77,7 +77,7 @@ function bannerTexture(color, dark) {
       p.set(x, y, edge ? "#d8a84a" : x === 1 || x === 12 ? dark : color);
     }
   p.rect(0, 0, 14, 2, "#3a2414");
-  drawSigil(p, "wolf", 2, 8, 10, "#1a0a0a", "#f0d8b0");
+  drawSigil(p, sigil, 2, 8, 10, "#1a0a0a", "#f0d8b0");
   p.outline(0, 0, 14, 30, "#1a0a0a");
   return pixelTexture(p.flush());
 }

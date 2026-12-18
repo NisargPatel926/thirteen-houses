@@ -1,4 +1,4 @@
-// Kael: WASD to walk, Shift to sprint (drains stamina), tile collision with step-up limits, a facing-aware
+// Kael: arrow keys to walk, Space to sprint (drains stamina), tile collision with step-up limits, a facing-aware
 // walk cycle, a soft blob shadow plus a real cast shadow, and dust kicked up when sprinting.
 
 import * as THREE from "three";
@@ -111,13 +111,13 @@ export class Player {
 
   update(dt, input) {
     let dx = 0, dz = 0;
-    if (input.has("KeyW") || input.has("ArrowUp")) dz -= 1;
-    if (input.has("KeyS") || input.has("ArrowDown")) dz += 1;
-    if (input.has("KeyA") || input.has("ArrowLeft")) dx -= 1;
-    if (input.has("KeyD") || input.has("ArrowRight")) dx += 1;
+    if (input.has("ArrowUp")) dz -= 1;
+    if (input.has("ArrowDown")) dz += 1;
+    if (input.has("ArrowLeft")) dx -= 1;
+    if (input.has("ArrowRight")) dx += 1;
     this.moving = dx !== 0 || dz !== 0;
 
-    const wantSprint = (input.has("ShiftLeft") || input.has("ShiftRight")) && this.moving;
+    const wantSprint = input.has("Space") && this.moving;
     if (this.exhausted && this.stamina > this.maxStamina * 0.3) this.exhausted = false;
     this.sprinting = wantSprint && !this.exhausted && this.stamina > 0;
     if (this.sprinting) {

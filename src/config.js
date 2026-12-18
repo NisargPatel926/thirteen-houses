@@ -1,8 +1,8 @@
 // World constants and the thirteen houses of the Proving.
 // House symbols are the classical attributes of each Roman god.
 
-export const WORLD_W = 180; // tiles (1 tile = 1 world unit)
-export const WORLD_H = 140;
+export const WORLD_W = 480; // tiles (1 tile = 1 world unit)
+export const WORLD_H = 368;
 export const PX = 16; // texels per world unit: textures, sprites and the focus plane all share this pixel size
 export const WATER_LEVEL = 0.3;
 

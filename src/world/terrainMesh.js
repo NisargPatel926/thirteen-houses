@@ -7,12 +7,24 @@ import { T } from "./heightmap.js";
 import { WATER_LEVEL } from "../config.js";
 import { hash2 } from "../util/rng.js";
 
+// lip (the top band of a cliff face, with the ground's colour spilling over the edge) per ground type
 const LIP_FOR = {
-  [T.GRASS]: "grass", [T.GRASS_DRY]: "dry", [T.SOIL]: "soil", [T.SAND]: "sand", [T.FOREST]: "forest",
-  [T.SNOW]: "snow", [T.ROCK]: "rock", [T.ROCK_LIGHT]: "rock", [T.ROAD]: "dry", [T.PAVE]: "rock",
+  [T.GRASS]: SLOT.cliffLip.grass, [T.GRASS_DRY]: SLOT.cliffLip.dry, [T.SOIL]: SLOT.cliffLip.soil,
+  [T.SAND]: SLOT.cliffLip.sand, [T.FOREST]: SLOT.cliffLip.forest, [T.SNOW]: SLOT.cliffLip.snow,
+  [T.ROCK]: SLOT.cliffLip.rock, [T.ROCK_LIGHT]: SLOT.cliffLip.rock, [T.ROAD]: SLOT.cliffLip.dry, [T.PAVE]: SLOT.cliffLip.rock,
+  [T.TUNDRA]: SLOT.cliffLip2.tundra, [T.ICE]: SLOT.cliffLip2.ice, [T.ASH]: SLOT.cliffLip2.ash,
+  [T.DUNE]: SLOT.cliffLip2.dune, [T.FIELD]: SLOT.cliffLip2.field,
 };
 
-export function buildTerrainMesh(map, atlas) {
+export const CHUNK = 32;
+
+/** Material shared by every terrain chunk. */
+export function terrainMaterial(atlas) {
+  return new THREE.MeshLambertMaterial({ map: atlas.tex, vertexColors: true });
+}
+
+/** The diorama mesh for one CHUNK x CHUNK block of tiles (ci, cj in chunk units). */
+export function buildTerrainChunk(map, atlas, mat, ci, cj) {
   const pos = [], nor = [], uv = [], col = [];
   const { cols, rows, tile } = atlas;
   const aw = cols * tile, ah = rows * tile;
@@ -29,48 +41,48 @@ export function buildTerrainMesh(map, atlas) {
 
   // a quad from 4 corners (counter-clockwise seen from the front), uv rect, normal, brightness
   function quad(a, b, c, d, [x0, y0, x1, y1], n, shade = 1) {
-    // a: bottom-left, b: bottom-right, c: top-right, d: top-left (in texture space: d/c top row)
     pos.push(...a, ...b, ...c, ...a, ...c, ...d);
     uv.push(x0, y1, x1, y1, x1, y0, x0, y1, x1, y0, x0, y0);
     for (let k = 0; k < 6; k++) { nor.push(...n); col.push(shade, shade, shade); }
   }
 
-  const { W, H, height, type } = map;
-  for (let j = 0; j < H; j++)
-    for (let i = 0; i < W; i++) {
+  const { W, H, height, type, biome } = map;
+  const sides = [
+    [0, 1, [0, 0, 1]],
+    [-1, 0, [-1, 0, 0]],
+    [1, 0, [1, 0, 0]],
+    [0, -1, [0, 0, -1]],
+  ];
+  const i0 = ci * CHUNK, j0 = cj * CHUNK;
+  const i1 = Math.min(W, i0 + CHUNK), j1 = Math.min(H, j0 + CHUNK);
+  for (let j = j0; j < j1; j++)
+    for (let i = i0; i < i1; i++) {
       const k = j * W + i;
       const h = height[k];
       const t = type[k];
-      // top: rotate/mirror variants so tiling doesn't show
+      // top: mirror variants so tiling doesn't show
       const r = hash2(i, j, 99);
       const slot = SLOT.top[t] ?? SLOT.top[T.GRASS];
       const shade = 0.94 + hash2(i, j, 5) * 0.08;
-      const rect = slotUV(slot, 0, 0, 1, 1, r < 0.5);
-      quad([i, h, j + 1], [i + 1, h, j + 1], [i + 1, h, j], [i, h, j], rect, [0, 1, 0], shade);
+      quad([i, h, j + 1], [i + 1, h, j + 1], [i + 1, h, j], [i, h, j], slotUV(slot, 0, 0, 1, 1, r < 0.5), [0, 1, 0], shade);
 
-      // sides toward lower neighbours: +z (south, faces the camera), -x, +x, -z
-      const sides = [
-        [0, 1, [0, 0, 1]],
-        [-1, 0, [-1, 0, 0]],
-        [1, 0, [1, 0, 0]],
-        [0, -1, [0, 0, -1]],
-      ];
+      // sides toward lower neighbours, stacked in 1-unit bands from the top so the texture keeps its scale
+      const basalt = biome[k] === 3;
       for (const [di, dj, n] of sides) {
         const ni = i + di, nj = j + dj;
         const nh = ni < 0 || nj < 0 || ni >= W || nj >= H ? -1 : height[nj * W + ni];
         if (nh >= h) continue;
-        // stack the face in 1-unit bands from the top down, so the texture keeps its scale
         let top = h;
         let first = true;
         while (top > nh + 1e-4) {
           const bot = Math.max(nh, top - 1);
           const frac = top - bot;
           let s;
-          if (first && LIP_FOR[t]) s = SLOT.cliffLip[LIP_FOR[t]];
-          else s = t === T.SOIL ? SLOT.cliffSoil : bot < 0.6 ? SLOT.cliffDark : SLOT.cliff;
+          if (first && LIP_FOR[t]) s = LIP_FOR[t];
+          else if (basalt) s = SLOT.cliffBasalt;
+          else s = t === T.SOIL || t === T.DUNE ? SLOT.cliffSoil : bot < 0.6 ? SLOT.cliffDark : SLOT.cliff;
           const flip = hash2(i * 3 + di, j * 3 + dj, Math.round(top * 2)) < 0.5;
           const uvr = slotUV(s, 0, 0, 1, frac, flip);
-          // corners of this side
           let a, b, c, d;
           if (dj === 1) { a = [i, bot, j + 1]; b = [i + 1, bot, j + 1]; c = [i + 1, top, j + 1]; d = [i, top, j + 1]; }
           else if (dj === -1) { a = [i + 1, bot, j]; b = [i, bot, j]; c = [i, top, j]; d = [i + 1, top, j]; }
@@ -91,7 +103,6 @@ export function buildTerrainMesh(map, atlas) {
   geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
   geo.computeBoundingSphere();
-  const mat = new THREE.MeshLambertMaterial({ map: atlas.tex, vertexColors: true });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.castShadow = true;

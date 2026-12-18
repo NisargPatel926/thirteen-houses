@@ -4,9 +4,10 @@ import * as THREE from "three";
 import { CAMERA, PX, WORLD_W, WORLD_H } from "./config.js";
 import { buildHeightmap } from "./world/heightmap.js";
 import { buildTerrainAtlas, waterTexture } from "./world/textures.js";
-import { buildTerrainMesh, buildWater } from "./world/terrainMesh.js";
+import { buildWater } from "./world/terrainMesh.js";
 import { buildCastle } from "./world/castle.js";
-import { buildCamps } from "./world/camps.js";
+import { buildFortresses, buildBridges } from "./world/fortress.js";
+import { ChunkStreamer } from "./world/chunks.js";
 import { buildFlora } from "./world/flora.js";
 import { FxLayer } from "./render/fxLayer.js";
 import { Post } from "./render/post.js";
@@ -14,6 +15,8 @@ import { Player } from "./entities/player.js";
 import { Hud } from "./ui/hud.js";
 
 const pitch = THREE.MathUtils.degToRad(CAMERA.pitchDeg);
+// ?zoom=2 renders twice as many pixels (sees twice as far): handy for looking over a castle
+const ZOOM = +(new URLSearchParams(location.search).get("zoom") ?? 1) || 1;
 const view = document.getElementById("view");
 const hudCanvas = document.getElementById("hud");
 
@@ -44,15 +47,16 @@ const SUN_OFFSET = new THREE.Vector3(-36, 40, 9);
 // --- world
 const map = buildHeightmap();
 const castle = buildCastle(map, scene);
-const camps = buildCamps(map, scene);
+const forts = buildFortresses(map, scene);
+buildBridges(map, scene);
 const atlas = buildTerrainAtlas();
-scene.add(buildTerrainMesh(map, atlas));
 const water = buildWater(map, waterTexture());
 scene.add(water);
-const flora = buildFlora(map, scene, pitch, SUN_OFFSET);
+const flora = buildFlora(map, scene, pitch, SUN_OFFSET, ZOOM);
+const chunks = new ChunkStreamer(map, atlas, scene, flora, ZOOM);
 
 // --- pixelfx: braziers on the two great towers, torches at the gate, a campfire in the court,
-//     birds over the castle, butterflies in the woods, and a brazier at every rival camp
+//     birds over the castle, butterflies in the woods, and the fires of every rival stronghold
 const fx = new FxLayer(scene, pitch);
 for (const t of castle.towerTops) {
   if (t.big) fx.add("brazier", t.x, t.y + 0.05, t.z + 0.6, { light: { intensity: 40, distance: 12, dy: 1.6 }, cull: 60 });
@@ -65,13 +69,19 @@ fx.addMover("bird", castle.gate.x + 6, castle.gate.y + 11, castle.gate.z - 2, 12
 for (const [u, v] of [[0.41, 0.4], [0.75, 0.42], [0.73, 0.26], [0.5, 0.53]]) {
   fx.addMover("butterfly", u * WORLD_W, 2.2, v * WORLD_H, 3, 0.5, { phase: u * 10 });
 }
-for (const e of camps.emitters) fx.add("brazier", e.x, e.y, e.z, { light: { intensity: 18, distance: 8, dy: 1.4 } });
+for (const f of forts.list)
+  for (const e of f.fx) fx.add(e.kind, e.x, e.y, e.z, { light: e.light ?? undefined, cull: e.cull ?? 40 });
+for (const [u, v] of [[0.69, 0.86], [0.11, 0.42], [0.93, 0.55]]) fx.addMover("bird", u * WORLD_W, 9, v * WORLD_H, 8, 0.3, { phase: v * 9, cull: 50 });
 
 // --- player
 const params = new URLSearchParams(location.search);
 const saved = window.claude?.hot?.data?.pos;
-const spawn = params.has("x") ? { x: +params.get("x"), z: +params.get("z") } : saved ?? castle.spawn;
+const visitFort = forts.list.find((f) => f.house.id === params.get("visit"));
+const spawn = params.has("x")
+  ? { x: +params.get("x"), z: +params.get("z") }
+  : visitFort ? { x: visitFort.gate.x + 0.5, z: visitFort.gate.z + 4 } : saved ?? castle.spawn;
 const player = new Player(scene, map, pitch, spawn);
+chunks.update(player.pos.x, player.pos.z, true);
 
 // --- camera, sized so one texel is one internal pixel at the player's depth
 const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, 1, 200);
@@ -84,15 +94,15 @@ const hud = new Hud(hudCanvas, map);
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
-  const scale = Math.max(1, Math.floor(h / CAMERA.minInternalH));
+  const scale = Math.max(1, Math.floor(h / (CAMERA.minInternalH * ZOOM)));
   const iw = Math.ceil(w / scale), ih = Math.ceil(h / scale);
   post.setSize(iw, ih);
   hud.resize(iw, ih);
   camera.aspect = iw / ih;
   camDist = ih / PX / (2 * Math.tan(THREE.MathUtils.degToRad(CAMERA.fov / 2)));
-  camera.far = camDist + 140;
-  scene.fog.near = camDist + 22;
-  scene.fog.far = camDist + 95;
+  camera.far = camDist + 140 * ZOOM;
+  scene.fog.near = camDist + 22 * ZOOM;
+  scene.fog.far = camDist + 95 * ZOOM;
   camera.updateProjectionMatrix();
 }
 window.addEventListener("resize", resize);
@@ -113,10 +123,12 @@ window.claude?.hot?.snapshot?.(() => ({ pos: { x: player.pos.x, z: player.pos.z 
 window.addEventListener("pointerdown", () => window.focus());
 
 // --- loop
-const clock = new THREE.Clock();
+const timer = new THREE.Timer();
+timer.connect(document);
 let time = 0;
 function frame() {
-  const dt = Math.min(0.05, clock.getDelta());
+  timer.update();
+  const dt = Math.min(0.05, timer.getDelta());
   time += dt;
 
   player.update(dt, keys);
@@ -134,6 +146,7 @@ function frame() {
   sun.position.set(sx + SUN_OFFSET.x, SUN_OFFSET.y, sz + SUN_OFFSET.z);
 
   water.userData.uniforms.time.value = time;
+  chunks.update(player.pos.x, player.pos.z);
   flora.update(time);
   fx.update(dt, time, player.pos);
 
@@ -145,6 +158,16 @@ requestAnimationFrame(frame);
 
 // handy in the console: __game.player.pos, __game.teleport(x, z)
 window.__game = {
-  player, map, castle, scene, camera, renderer, fx,
-  teleport(x, z) { player.pos.set(x, map.heightAt(x, z), z); camTarget.copy(player.pos); },
+  player, map, castle, forts, scene, camera, renderer, fx, chunks,
+  teleport(x, z) {
+    player.pos.set(x, map.heightAt(x, z), z);
+    camTarget.copy(player.pos);
+    chunks.update(x, z, true);
+  },
+  /** Stand in front of a house's gate: __game.visit("apollo") */
+  visit(id) {
+    if (id === "mars") return this.teleport(castle.spawn.x, castle.spawn.z);
+    const f = forts.list.find((f) => f.house.id === id);
+    this.teleport(f.gate.x + 0.5, f.gate.z + 4);
+  },
 };

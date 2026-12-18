@@ -92,7 +92,13 @@ const PAL = {
   road: ["#7a5a40", "#8c6a4c", "#9e7a58", "#b08a66", "#c09a74"],
   forest: ["#24361e", "#2e4424", "#3a532a", "#476334", "#56743c"],
   bed: ["#3c3a3a", "#4a4642", "#5a524a", "#6a6052", "#7a6e5e"],
-  snow: ["#9a9aac", "#acacbe", "#bebece", "#d0d0dc", "#e2e2ea"],
+  snow: ["#8292b4", "#9cacca", "#b6c4dc", "#d0dbeb", "#eaf0f8"],
+  tundra: ["#5a6450", "#6e7a5e", "#84906e", "#9aa682", "#b4bc9c"],
+  ice: ["#5a7a96", "#7a9cb6", "#9cbcd2", "#bcd6e6", "#e2f0f8"],
+  ash: ["#26222a", "#34303a", "#433e48", "#544e58", "#6a626c"],
+  basalt: ["#16141a", "#221f28", "#2e2a34", "#3c3742", "#4c4652"],
+  dune: ["#8a4628", "#a45a32", "#bc6e3e", "#d0864e", "#e4a066"],
+  field: ["#6a5a1e", "#8a7a28", "#aa9634", "#c8b244", "#e0cc60"],
 };
 
 // which atlas slot is which (col, row)
@@ -100,11 +106,14 @@ export const SLOT = {
   top: {
     [T.GRASS]: [0, 0], [T.GRASS_DRY]: [1, 0], [T.SOIL]: [2, 0], [T.SAND]: [3, 0], [T.ROCK]: [4, 0],
     [T.ROCK_LIGHT]: [5, 0], [T.PAVE]: [6, 0], [T.ROAD]: [7, 0], [T.FOREST]: [0, 1], [T.RIVERBED]: [1, 1], [T.SNOW]: [2, 1],
+    [T.TUNDRA]: [3, 1], [T.ICE]: [4, 1], [T.ASH]: [5, 1], [T.DUNE]: [6, 1], [T.FIELD]: [7, 1],
   },
   cliff: [0, 2], // plain rock face
   cliffLip: { grass: [1, 2], dry: [2, 2], soil: [3, 2], sand: [4, 2], forest: [5, 2], snow: [6, 2], rock: [7, 2] },
   cliffDark: [0, 3],
   cliffSoil: [1, 3],
+  cliffLip2: { tundra: [2, 3], ash: [3, 3], dune: [4, 3], ice: [5, 3], field: [7, 3] },
+  cliffBasalt: [6, 3],
 };
 
 function speckle(p, ox, oy, ramp, seed, opts = {}) {
@@ -176,6 +185,42 @@ function lip(p, ox, oy, face, top, seed) {
   }
 }
 
+// frozen pond: pale ice with long cracks and a glint
+function ice(p, ox, oy, ramp, seed) {
+  for (let y = 0; y < TILE; y++)
+    for (let x = 0; x < TILE; x++) {
+      let c = 2 + (hash2(x >> 2, y >> 2, seed) < 0.4 ? 1 : 0);
+      if (hash2(x, y, seed + 1) < 0.06) c = 4;
+      p.set(ox + x, oy + y, ramp[c]);
+    }
+  for (let k = 0; k < 12; k++) p.set(ox + 2 + k, oy + 4 + Math.floor(k * 0.6), ramp[1]);
+  for (let k = 0; k < 6; k++) p.set(ox + 10 - k, oy + 11 + (k >> 1), ramp[1]);
+  p.rect(ox + 3, oy + 2, 3, 1, ramp[4]);
+}
+
+// wind ripples in red sand
+function dunes(p, ox, oy, ramp, seed) {
+  for (let y = 0; y < TILE; y++)
+    for (let x = 0; x < TILE; x++) {
+      const w = (y + Math.round(Math.sin((x + seed) * 0.5) * 1.5)) % 5;
+      let c = w === 0 ? 3 : w === 1 ? 1 : 2;
+      if (hash2(x, y, seed) < 0.07) c = Math.min(4, c + 1);
+      p.set(ox + x, oy + y, ramp[c]);
+    }
+}
+
+// crop rows: furrows of soil between ripe stalks
+function field(p, ox, oy, ramp, seed) {
+  for (let y = 0; y < TILE; y++)
+    for (let x = 0; x < TILE; x++) {
+      const row = x % 4;
+      let c = row === 0 ? 0 : row === 1 ? 2 : row === 2 ? 3 : 1;
+      if (row !== 0 && hash2(x, y, seed) < 0.2) c = 4;
+      if (row === 0 && hash2(x, y, seed + 1) < 0.3) c = 1;
+      p.set(ox + x, oy + y, ramp[c]);
+    }
+}
+
 export function buildTerrainAtlas() {
   const p = new Pix(TILE * 8, TILE * 4);
   const at = ([c, r]) => [c * TILE, r * TILE];
@@ -202,15 +247,43 @@ export function buildTerrainAtlas() {
   lip(p, ...at(SLOT.cliffLip.rock), PAL.rock, PAL.rockL, 19);
   cliffFace(p, ...at(SLOT.cliffDark), PAL.bed, 20);
   cliffFace(p, ...at(SLOT.cliffSoil), PAL.soil, 21);
+
+  speckle(p, ...at(S[T.TUNDRA]), PAL.tundra, 22, { dots: 0.3, blades: 6 });
+  ice(p, ...at(S[T.ICE]), PAL.ice, 23);
+  speckle(p, ...at(S[T.ASH]), PAL.ash, 24, { dots: 0.35, blades: 3 });
+  dunes(p, ...at(S[T.DUNE]), PAL.dune, 25);
+  field(p, ...at(S[T.FIELD]), PAL.field, 26);
+  lip(p, ...at(SLOT.cliffLip2.tundra), PAL.rockL, PAL.tundra, 27);
+  lip(p, ...at(SLOT.cliffLip2.ash), PAL.basalt, PAL.ash, 28);
+  lip(p, ...at(SLOT.cliffLip2.dune), PAL.soil, PAL.dune, 29);
+  lip(p, ...at(SLOT.cliffLip2.ice), PAL.rockL, PAL.ice, 30);
+  lip(p, ...at(SLOT.cliffLip2.field), PAL.soil, PAL.field, 31);
+  cliffFace(p, ...at(SLOT.cliffBasalt), PAL.basalt, 32);
   return { tex: pixelTexture(p.flush()), cols: 8, rows: 4, tile: TILE };
 }
 
 // ---- Building textures (repeat-wrapped, 16 px per world unit) --------------------------------------
 
-const STONE = ["#3e2c28", "#5a423a", "#6e5448", "#836658", "#987a6a", "#ad8f7c"];
 
-export function stoneWallTexture() {
-  // 32x32 = 2x2 world units of coursed sandstone ashlar
+export const STONES = {
+  sandstone: STONE_DEFAULT(),
+  granite: ["#2a2e38", "#3e4452", "#525a6a", "#687284", "#7e889a", "#96a0b0"],
+  pale: ["#4a4450", "#686070", "#847c8c", "#a098a8", "#bab2c0", "#d2cad6"],
+  white: ["#6a6660", "#8c8880", "#aaa69c", "#c4c0b4", "#dad6cc", "#eeeae2"],
+  marble: ["#4a5a52", "#66786e", "#82948a", "#9eb0a4", "#b8c8bc", "#d0ded4"],
+  terracotta: ["#5a2e1e", "#7a4028", "#965234", "#b06844", "#c88058", "#dc9a72"],
+  basalt: ["#141218", "#22202a", "#302e38", "#403c48", "#524e5a", "#66606c"],
+  gold: ["#6a4a1a", "#8a6424", "#aa8030", "#c69c40", "#dcb858", "#f0d478"],
+  seastone: ["#24343e", "#344a56", "#46606c", "#587684", "#6e8c9a", "#88a4b0"],
+  obsidian: ["#0c0a10", "#16141c", "#201e28", "#2c2834", "#3a3442", "#4a4252"],
+  timber: ["#2a1810", "#3e2416", "#56321e", "#6e4428", "#885634", "#a06a40"],
+};
+function STONE_DEFAULT() {
+  return ["#3e2c28", "#5a423a", "#6e5448", "#836658", "#987a6a", "#ad8f7c"];
+}
+
+export function stoneWallTexture(STONE = STONES.sandstone) {
+  // 32x32 = 2x2 world units of coursed ashlar
   const p = new Pix(32, 32);
   p.rect(0, 0, 32, 32, STONE[1]);
   const R = new Rng(5);
@@ -233,7 +306,7 @@ export function stoneWallTexture() {
   return pixelTexture(p.flush(), true);
 }
 
-export function stoneTopTexture() {
+export function stoneTopTexture(STONE = STONES.sandstone) {
   const p = new Pix(16, 16);
   flagstones(p, 0, 0, STONE.slice(1), 3);
   return pixelTexture(p.flush(), true);

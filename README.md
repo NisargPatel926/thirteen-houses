@@ -10,7 +10,7 @@ Martian canyon valley. You play Kael of House Mars.
 
 Then open http://localhost:5173.
 
-**Controls:** WASD or arrow keys to walk, Shift to sprint (uses stamina), M to open the full map.
+**Controls:** arrow keys to walk, Space to sprint (uses stamina), M to open the full map.
 For testing, `?x=72&z=60` in the URL spawns you at a tile, and `__game.teleport(x, z)` works in the console.
 
 ## How it's built

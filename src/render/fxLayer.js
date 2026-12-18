@@ -10,9 +10,14 @@ import * as torch from "pixelfx/fx/fire/torch";
 import * as campfire from "pixelfx/fx/fire/campfire";
 import * as bird from "pixelfx/fx/critters/bird";
 import * as butterfly from "pixelfx/fx/critters/butterfly";
+import * as fountain from "pixelfx/fx/water/fountain";
+import * as halo from "pixelfx/fx/holy/halo";
+import * as spirit from "pixelfx/fx/fire/spirit-flame";
 import { PX } from "../config.js";
 
-export const FX = { brazier, torch, campfire, bird, butterfly };
+export const FX = { brazier, torch, campfire, bird, butterfly, fountain, halo, spirit };
+
+const POOL = 8; // real point lights, handed to the nearest fires each frame (a fixed count: no shader rebuilds)
 
 function dataTex(u32, w, h) {
   const t = new THREE.DataTexture(new Uint8Array(u32.buffer), w, h, THREE.RGBAFormat);
@@ -88,8 +93,14 @@ export class FxLayer {
     this.scene = scene;
     this.pitch = pitch;
     this.items = [];
-    this.lights = [];
+    this.sources = [];
     this.movers = [];
+    this.pool = [];
+    for (let k = 0; k < POOL; k++) {
+      const l = new THREE.PointLight("#ff9a48", 0, 9, 1.6);
+      scene.add(l);
+      this.pool.push(l);
+    }
   }
 
   add(kind, x, y, z, o = {}) {
@@ -97,11 +108,13 @@ export class FxLayer {
     this.scene.add(s.group);
     this.items.push(s);
     if (o.light) {
-      // a real light too, so the fire lights the stone around it
-      const l = new THREE.PointLight(o.light.color ?? "#ff9a48", o.light.intensity ?? 14, o.light.distance ?? 9, 1.6);
-      l.position.set(x, y + (o.light.dy ?? 1.2), z + 0.4);
-      this.scene.add(l);
-      this.lights.push({ l, base: l.intensity, seed: Math.random() * 100, s });
+      // a real light too (from the pool), so the fire lights the stone around it
+      this.sources.push({
+        x, y: y + (o.light.dy ?? 1.2), z: z + 0.4,
+        color: new THREE.Color(o.light.color ?? "#ff9a48"),
+        base: o.light.intensity ?? 14, distance: o.light.distance ?? 9,
+        seed: Math.random() * 100, s, d: 0,
+      });
     }
     return s;
   }
@@ -122,10 +135,23 @@ export class FxLayer {
       m.s.setFlip(vx < 0);
     }
     for (const s of this.items) s.update(dt, focus);
-    for (const L of this.lights) {
-      L.l.visible = L.s.group.visible;
-      const f = Math.sin(t * 13 + L.seed) * 0.08 + Math.sin(t * 7.3 + L.seed * 2) * 0.1;
-      L.l.intensity = L.base * (1 + f);
+    // nearest visible fires get the pool's lights; the farthest of them fade out so nothing pops
+    const live = [];
+    for (const L of this.sources) {
+      if (!L.s.group.visible) continue;
+      L.d = Math.hypot(L.x - focus.x, L.z - focus.z);
+      live.push(L);
     }
+    live.sort((a, b) => a.d - b.d);
+    this.pool.forEach((l, k) => {
+      const L = live[k];
+      if (!L) { l.intensity = 0; return; }
+      const f = Math.sin(t * 13 + L.seed) * 0.08 + Math.sin(t * 7.3 + L.seed * 2) * 0.1;
+      const fade = Math.min(1, Math.max(0, (L.s.cull - L.d) / 8));
+      l.position.set(L.x, L.y, L.z);
+      l.color.copy(L.color);
+      l.distance = L.distance;
+      l.intensity = L.base * (1 + f) * fade;
+    });
   }
 }

@@ -217,12 +217,13 @@ export function birchTree(seed) {
 }
 
 /** A fir: tiers of drooping fronds with needle strokes, darker and bluer toward the core. */
-export function pineTree(seed) {
+export function pineTree(seed, { snow = false, ramp = RAMPS.pine } = {}) {
   const W = 40, H = 70;
   const p = new Pix(W, H);
   trunk(p, [[20, 68], [20, 64], [20, 60], [20, 54]], 4, 3, BARK, seed);
   roots(p, 20, 68, BARK, seed, 0.6);
-  const R = RAMPS.pine, n = R.length;
+  const R = ramp, n = R.length;
+  const SN = ["#8a9ab4", "#b4c2d6", "#dce6f0", "#f6fafc"];
   const tiers = 6;
   for (let t = 0; t < tiers; t++) {
     const top = 2 + t * 9, h = 14, half = 4 + t * 2.7;
@@ -241,6 +242,11 @@ export function pineTree(seed) {
         if (stroke) lit += 0.16;
         if (Math.abs(x) < 2) lit -= 0.15;
         const k = clamp(Math.floor(lit * (n - 1) + BAYER[(yy & 1) * 2 + (x & 1)]), 0, n - 1);
+        // snow load: lies on the upper rows of each tier, thicker on the lit side
+        if (snow && (y < 3 + (x < 0 ? 2 : 0) - Math.abs(x) * 0.08 || (y < 6 && hash2(x, yy, seed) < 0.25))) {
+          p.set(20 + x, yy, SN[clamp(Math.floor((lit + 0.2) * 3.2), 0, 3)]);
+          continue;
+        }
         p.set(20 + x, yy, R[k]);
       }
     }
@@ -277,6 +283,102 @@ export function bushSprite(seed, berries = false) {
     for (let k = 0; k < 9; k++) {
       const x = Rr.int(5, 22), y = Rr.int(7, 16);
       p.set(x, y, "#3a1a52"); p.set(x + 1, y, "#6a3a8a"); p.set(x, y + 1, "#22103a"); p.set(x, y - 1, "#9a6ab8");
+    }
+  }
+  p.outline(0, 0, W, H, INK);
+  return p.flush();
+}
+
+/** A dead, leafless tree: grey bark, twisted limbs. For the ash wastes and the high cold. */
+export function deadTree(seed) {
+  const W = 48, H = 64;
+  const p = new Pix(W, H);
+  const G = ["#14100e", "#2a2220", "#443834", "#5e504a", "#7a6a62", "#988680"];
+  const R = new Rng(seed);
+  trunk(p, [[24, 62], [23, 48], [26, 36], [24, 22]], 5, 2, G, seed);
+  roots(p, 24, 62, G, seed, 0.8);
+  const limbs = [[24, 40, 10, 28], [25, 36, 40, 24], [24, 30, 14, 14], [24, 26, 34, 10], [24, 22, 22, 4]];
+  for (const [x0, y0, x1, y1] of limbs) {
+    branch(p, x0, y0, x1, y1, 2, G);
+    // twigs at the tips
+    for (let k = 0; k < 3; k++) {
+      const tx = x1 + R.int(-4, 4), ty = y1 - R.int(2, 6);
+      branch(p, x1, y1, tx, ty, 1, G);
+    }
+  }
+  p.outline(0, 0, W, H, INK);
+  return p.flush();
+}
+
+/** Desert scrub: a low thorny shrub with sun-baked leaves. */
+export function scrubSprite(seed) {
+  const W = 26, H = 18;
+  const p = new Pix(W, H);
+  const R = ["#2a1a1a", "#4a2c1e", "#6e4426", "#946030", "#b68040", "#d4a454", "#ecc878"];
+  pad(p, 8, 11, 6, 5, R, seed, -0.05, 9);
+  pad(p, 17, 11, 7, 5, R, seed + 1, 0, 9);
+  pad(p, 13, 8, 6, 5, R, seed + 2, 0.1, 9);
+  const Rr = new Rng(seed);
+  for (let k = 0; k < 8; k++) {
+    const x = Rr.int(3, 22), y = Rr.int(4, 12);
+    p.set(x, y - 1, "#2a1a1a");
+    p.set(x, y - 2, "#2a1a1a");
+  }
+  p.outline(0, 0, W, H, INK);
+  return p.flush();
+}
+
+/** A spiny column cactus with an arm or two. */
+export function cactusSprite(seed) {
+  const W = 22, H = 34;
+  const p = new Pix(W, H);
+  const C = ["#10201c", "#1c3a2a", "#2c5634", "#44743a", "#66924a", "#94b464"];
+  const col = (x0, y0, x1, y1) => {
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const f = (x - x0) / Math.max(1, x1 - x0);
+        let k = f < 0.25 ? 4 : f < 0.55 ? 3 : f < 0.8 ? 2 : 1;
+        if ((x - x0) % 2 === 1 && hash2(x, y, seed) < 0.3) k = Math.max(0, k - 1);
+        if (y === y0) k = Math.min(5, k + 1);
+        p.set(x, y, C[k]);
+      }
+  };
+  col(8, 4, 13, 33);
+  col(2, 12, 6, 20); col(4, 19, 8, 21);
+  if (seed % 2) { col(15, 9, 19, 18); col(13, 17, 17, 19); }
+  p.set(10, 3, "#e8608a"); p.set(11, 3, "#f4a0b8"); p.set(10, 2, "#c04068");
+  p.outline(0, 0, W, H, INK);
+  return p.flush();
+}
+
+/** Tall grass for the shrubbery where wild beasts lurk: a dense clump of blades, tinted per biome. */
+export const BRUSH_RAMPS = {
+  green: ["#0e2a2a", "#174236", "#22603a", "#3a7e34", "#62a038", "#9cc84a", "#d2e874"],
+  dry: ["#2a2214", "#463a1c", "#6a5a26", "#8e7c34", "#b2a046", "#d4c264", "#eee08e"],
+  frost: ["#1c2a3a", "#2c4250", "#46626a", "#668480", "#8ca69a", "#b8ccc0", "#e4eee6"],
+  ash: ["#141016", "#241c22", "#3a2c2e", "#54403a", "#725644", "#986e4e", "#c08a5a"],
+  red: ["#2a1014", "#4a1c1a", "#6e2c1e", "#963e22", "#b85a2a", "#d6803a", "#eeac5a"],
+};
+export function tallGrass(seed, ramp) {
+  const W = 20, H = 22;
+  const p = new Pix(W, H);
+  const R = new Rng(seed);
+  const n = ramp.length;
+  // back blades darker, front blades lighter: draw back to front
+  for (let row = 0; row < 3; row++) {
+    for (let b = 0; b < 9; b++) {
+      const x0 = 1 + b * 2 + R.int(0, 1) + (row % 2);
+      const base = H - 1 - (2 - row);
+      const h = 9 + R.int(0, 9) - row * 2;
+      const lean = (R.next() - 0.5) * 0.5;
+      for (let y = 0; y < h; y++) {
+        const x = Math.round(x0 + lean * y + (y > h * 0.7 ? lean * 2 : 0));
+        const t = y / h;
+        let k = Math.floor((0.15 + t * 0.7 + row * 0.12) * (n - 1));
+        if (y === h - 1) k = n - 1;
+        p.set(x, base - y, ramp[clamp(k, 0, n - 1)]);
+        if (y < h * 0.5) p.set(x + 1, base - y, ramp[clamp(k - 1, 0, n - 1)]);
+      }
     }
   }
   p.outline(0, 0, W, H, INK);
