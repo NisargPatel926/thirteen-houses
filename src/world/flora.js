@@ -166,6 +166,14 @@ export function buildFlora(map, scene, pitch, sunDir, reach = 1) {
   const CW = Math.ceil(W / CHUNK), CHh = Math.ceil(H / CHUNK);
   const buckets = names.map(() => Array.from({ length: CW * CHh }, () => []));
   function put(kind, x, y, z, scale = 1, flip = false) {
+    // near a natural edge the ground under the plant may belong to the next tile over: sit on it,
+    // and skip plants that would stand in the water
+    const i = Math.floor(x), j = Math.floor(z);
+    if (!map.uniformTile(i, j)) {
+      const s = map.surfaceSrc(x, z);
+      if (map.water[s]) return;
+      y = map.height[s];
+    }
     const c = Math.floor(z / CHUNK) * CW + Math.floor(x / CHUNK);
     buckets[kindId[kind]][c].push(x, y, z, flip ? -scale : scale);
   }

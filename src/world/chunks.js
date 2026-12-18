@@ -1,7 +1,10 @@
-// Streams the valley around Kael: terrain chunks are built as they come into view (a couple per frame)
-// and thrown away once far behind; the plants of the same chunks are swapped into the instanced meshes.
+// Streams the valley around Kael: terrain chunks are built as they come into view, a few milliseconds
+// of building per frame so walking never hitches, and thrown away once far behind; the plants of the
+// same chunks are swapped into the instanced meshes.
 
-import { CHUNK, buildTerrainChunk, terrainMaterial } from "./terrainMesh.js";
+import { CHUNK, buildTerrainChunk, buildTerrainChunkSteps, terrainMaterial } from "./terrainMesh.js";
+
+const FRAME_MS = 4; // building time allowed per frame while walking
 
 // how far around the player to keep the world, in tiles (the camera looks north, so more lies ahead)
 const AHEAD = 44, BEHIND = 26, SIDE = 46;
@@ -18,7 +21,7 @@ export class ChunkStreamer {
     this.CW = Math.ceil(map.W / CHUNK);
     this.CH = Math.ceil(map.H / CHUNK);
     this.built = new Map(); // chunk index -> mesh
-    this.queue = [];
+    this.pending = null; // { c, it }: a chunk being built over several frames
   }
 
   wanted(x, z) {
@@ -32,9 +35,30 @@ export class ChunkStreamer {
 
   build(c) {
     if (this.built.has(c)) return;
-    const mesh = buildTerrainChunk(this.map, this.atlas, this.mat, c % this.CW, Math.floor(c / this.CW));
+    if (this.pending?.c === c) this.pending = null;
+    this.add(c, buildTerrainChunk(this.map, this.atlas, this.mat, c % this.CW, Math.floor(c / this.CW)));
+  }
+
+  add(c, mesh) {
     this.scene.add(mesh);
     this.built.set(c, mesh);
+  }
+
+  /** Work on chunks in `want` order until `ms` milliseconds are used up. */
+  step(want, ms) {
+    const t0 = performance.now();
+    while (performance.now() - t0 < ms) {
+      if (!this.pending) {
+        const c = want.find((w) => !this.built.has(w));
+        if (c === undefined) return;
+        this.pending = { c, it: buildTerrainChunkSteps(this.map, this.atlas, this.mat, c % this.CW, Math.floor(c / this.CW)) };
+      }
+      const r = this.pending.it.next();
+      if (r.done) {
+        this.add(this.pending.c, r.value);
+        this.pending = null;
+      }
+    }
   }
 
   /** Rebuild one chunk's mesh (after a structure reshapes the ground). */
@@ -45,6 +69,7 @@ export class ChunkStreamer {
       m.geometry.dispose();
       this.built.delete(c);
     }
+    if (this.pending?.c === c) this.pending = null;
   }
 
   /** Call every frame. `now` builds everything needed at once (first frame, teleports). */
@@ -57,11 +82,11 @@ export class ChunkStreamer {
       const db = Math.hypot((b % this.CW) - cx, Math.floor(b / this.CW) - cz);
       return da - db;
     });
-    let budget = now ? Infinity : 2;
-    for (const c of want) {
-      if (this.built.has(c)) continue;
-      if (budget-- <= 0) break;
-      this.build(c);
+    if (now) for (const c of want) this.build(c);
+    else {
+      // a half-built chunk that's no longer wanted (after a long sprint) is dropped
+      if (this.pending && !want.includes(this.pending.c)) this.pending = null;
+      this.step(want, FRAME_MS);
     }
     this.flora.setActive([...want].sort((a, b) => a - b));
 

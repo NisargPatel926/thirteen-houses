@@ -359,14 +359,73 @@ export function buildHeightmap() {
       region[k] = REGIONS.findIndex((r) => r.test(u, v, b, h));
     }
 
+  // Natural edges. The world is a grid of tiles, but the ground isn't drawn as square blocks: each point
+  // takes its height from whichever nearby tile best matches a smoothly blended, noise-warped height field.
+  // Straight edges turn wavy, diagonal staircases become sloping contours and lone blocks round off into
+  // knolls, while every point still stands at one of the real terrace heights. Man-made ground (paving,
+  // roads, crop fields, bridges, walls) keeps its straight edges.
+  const crisp = (k) => type[k] === T.PAVE || type[k] === T.ROAD || type[k] === T.FIELD || bridge[k] || solid[k];
+  /** True if no point of tile (i, j) can take another tile's height. */
+  const uniformTile = (i, j) => {
+    const k = j * W + i;
+    if (crisp(k)) return true;
+    const h = height[k];
+    for (let dj = -1; dj <= 1; dj++)
+      for (let di = -1; di <= 1; di++) {
+        const ni = i + di, nj = j + dj;
+        if (ni < 0 || nj < 0 || ni >= W || nj >= H) continue;
+        const n = nj * W + ni;
+        if (height[n] !== h && !crisp(n)) return false;
+      }
+    return true;
+  };
+  /** The tile whose height the ground at (x, z) takes: an index into the tile arrays. */
+  const surfaceSrc = (x, z) => {
+    const i = Math.floor(x), j = Math.floor(z);
+    const k = j * W + i;
+    if (crisp(k)) return k;
+    // warp the lookup by up to half a tile, in two octaves, so edges wander
+    const wx = x + (valueNoise(x * 0.55, z * 0.55, 71) - 0.5) * 0.76 + (valueNoise(x * 1.7, z * 1.7, 73) - 0.5) * 0.18;
+    const wz = z + (valueNoise(x * 0.55, z * 0.55, 72) - 0.5) * 0.76 + (valueNoise(x * 1.7, z * 1.7, 74) - 0.5) * 0.18;
+    const fx = wx - 0.5, fz = wz - 0.5;
+    const i0 = Math.floor(fx), j0 = Math.floor(fz);
+    const u = fx - i0, v = fz - j0;
+    const own = height[k];
+    const ia = i0 < 0 ? 0 : i0 >= W ? W - 1 : i0, ib = i0 + 1 >= W ? W - 1 : i0 + 1 < 0 ? 0 : i0 + 1;
+    const ja = j0 < 0 ? 0 : j0 >= H ? H - 1 : j0, jb = j0 + 1 >= H ? H - 1 : j0 + 1 < 0 ? 0 : j0 + 1;
+    // man-made neighbours neither pull nor lend: they count as this tile
+    let c0 = ja * W + ia, c1 = ja * W + ib, c2 = jb * W + ia, c3 = jb * W + ib;
+    if (crisp(c0)) c0 = k;
+    if (crisp(c1)) c1 = k;
+    if (crisp(c2)) c2 = k;
+    if (crisp(c3)) c3 = k;
+    const h0 = height[c0], h1 = height[c1], h2 = height[c2], h3 = height[c3];
+    const hb = (h0 * (1 - u) + h1 * u) * (1 - v) + (h2 * (1 - u) + h3 * u) * v;
+    let best = k, bd = Math.abs(own - hb) - 1e-6, d;
+    if ((d = Math.abs(h0 - hb)) < bd) { bd = d; best = c0; }
+    if ((d = Math.abs(h1 - hb)) < bd) { bd = d; best = c1; }
+    if ((d = Math.abs(h2 - hb)) < bd) { bd = d; best = c2; }
+    if ((d = Math.abs(h3 - hb)) < bd) { bd = d; best = c3; }
+    return best;
+  };
+
   const map = {
     W, H, height, type, water, solid, bridge, forest, brush, biome, territory, region,
     idx: (i, j) => j * W + i,
     inside: (i, j) => i >= 0 && j >= 0 && i < W && j < H,
-    heightAt(i, j) {
+    /** Height of a whole tile, ignoring the natural edges. */
+    tileHeight(i, j) {
       i = clamp(i | 0, 0, W - 1); j = clamp(j | 0, 0, H - 1);
       return height[j * W + i];
     },
+    /** Ground height at any point, on the same natural edges the terrain mesh draws. */
+    heightAt(x, z) {
+      const k = surfaceSrc(clamp(x, 0, W - 0.001), clamp(z, 0, H - 0.001));
+      return height[k];
+    },
+    surfaceSrc: (x, z) => surfaceSrc(x, z),
+    crisp: (k) => crisp(k),
+    uniformTile: (i, j) => uniformTile(i, j),
     /** Walk height of a tile: bridge decks sit at 1. */
     walkHeight(i, j) {
       const k = j * W + i;
