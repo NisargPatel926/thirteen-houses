@@ -18,7 +18,7 @@
 - [x] Turn order by speed; Attack, Power Strike, Defend, Flee; guard points and BREAK
 - [ ] Items and weapon skills in the command menu
 - [ ] Weaknesses per beast (shown as slots under each enemy, revealed when hit)
-- [ ] Redraw the beasts at double resolution (they are drawn at 2x art pixels for now)
+- [x] Redraw the beasts at full detail with jointed legs (`src/battle/art/`)
 - [ ] Unarmed melee for everyone; weapons picked up on the map: swords, axes, spears, guns
 - [ ] Hook up pixelfx `moves/*`, `melee/*`, `impacts/*`, `projectiles/*` with their `act` timing
       (wind-up, hit-stop freeze, recovery) for every attack

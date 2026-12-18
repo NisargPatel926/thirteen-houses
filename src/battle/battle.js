@@ -139,7 +139,9 @@ export class Battle {
     this.stage.open(this.player, this.enemies, this.player.shadow.material.map);
     this.show = true;
     const names = [...new Set(this.enemies.map((e) => e.name))];
-    this.say((this.enemies.length > 1 ? "A PACK OF " : "A WILD ") + names.join(" AND ") + (this.enemies.length > 1 ? "!" : " APPEARS!"), 2);
+    let intro = (this.enemies.length > 1 ? "A PACK OF " : "A WILD ") + names.join(" AND ") + (this.enemies.length > 1 ? "!" : " APPEARS!");
+    if (textWidth(intro, "big") > this.W - 270) intro = "A PACK OF WILD BEASTS!"; // keep clear of Kael's panel
+    this.say(intro, 2);
     yield* this.wait(1.1);
 
     const p = this.player;

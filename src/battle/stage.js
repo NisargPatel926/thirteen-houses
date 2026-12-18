@@ -7,14 +7,14 @@ import * as THREE from "three";
 import { PX } from "../config.js";
 import { pixelTexture } from "../world/textures.js";
 
-/** Each art pixel of a beast covers this many screen pixels: big, like the brutes of the old 16-bit RPGs. */
-export const BEAST_SCALE = 2;
+/** Each art pixel of a beast covers this many screen pixels (the sprites are drawn at full detail). */
+export const BEAST_SCALE = 1;
 
 // beasts stand in a loose staggered group: [dx, dz] in tiles from Kael
 const SLOTS = [
   [[-10.5, 0]],
   [[-13.5, -1.8], [-9, 1.6]],
-  [[-12.5, -2.6], [-8.5, 0.2], [-15.5, 2.2]],
+  [[-13.5, -2.6], [-8.5, 0.2], [-15.5, 2.2]],
 ];
 // how far left of Kael the camera looks: Kael lands about three quarters across the screen
 const FRAME_DX = -7;
