@@ -41,8 +41,16 @@ export class Player {
     this.exhausted = false;
     this.restTimer = 0;
     this.dustTimer = 0;
+    this.level = PLAYER.level;
+    this.xp = 0;
+    this.atk = PLAYER.atk;
+    this.def = PLAYER.def;
+    this.spd = PLAYER.spd;
+    this.brushWalked = 0; // tiles walked through tall grass since the last fight
+    this.pose = null; // in battle: { row, col, dx (screen px), dz (tiles), tilt } set by the fight
 
     const sheet = buildHeroSheet();
+    this.sheetCanvas = sheet.canvas;
     this.tex = sheet.tex;
     this.tex.repeat.set(1 / COLS, 1 / ROWS);
     const w = CELL_W / PX, h = CELL_H / PX;
@@ -134,12 +142,14 @@ export class Player {
       dx /= len; dz /= len;
       const speed = this.sprinting ? PLAYER.sprintSpeed : PLAYER.walkSpeed;
       const cur = this.groundAt(this.pos.x, this.pos.z) ?? this.pos.y;
+      this.lastX = this.pos.x; this.lastZ = this.pos.z;
       const nx = this.pos.x + dx * speed * dt;
       const nz = this.pos.z + dz * speed * dt;
       // slide along walls: try each axis on its own
       if (this.canStand(nx, this.pos.z, cur)) this.pos.x = nx;
       const cur2 = this.groundAt(this.pos.x, this.pos.z) ?? cur;
       if (this.canStand(this.pos.x, nz, cur2)) this.pos.z = nz;
+      this.stepped = Math.hypot(this.pos.x - this.lastX, this.pos.z - this.lastZ);
       // facing: horizontal wins on diagonals, like most 2D RPGs
       if (dx !== 0) this.facing = dx > 0 ? "right" : "left";
       else this.facing = dz > 0 ? "down" : "up";
@@ -154,6 +164,7 @@ export class Player {
       }
     } else {
       this.anim += dt * 1.6;
+      this.stepped = 0;
     }
 
     const g = this.groundAt(this.pos.x, this.pos.z);
@@ -171,6 +182,15 @@ export class Player {
     this.place();
   }
 
+  /** Battle stats, for saving across reloads. */
+  get stats() {
+    const { level, xp, atk, def, spd, hp, maxHp, stamina, maxStamina } = this;
+    return { level, xp, atk, def, spd, hp, maxHp, stamina, maxStamina };
+  }
+  set stats(s) {
+    if (s) Object.assign(this, s);
+  }
+
   spawnDust() {
     const d = this.dust.find((d) => d.life <= 0);
     if (!d) return;
@@ -180,12 +200,17 @@ export class Player {
   }
 
   place() {
-    const row = ROW[this.facing];
-    const col = this.moving ? Math.floor(this.anim) % 4 : 4 + (Math.floor(this.anim) % 2);
+    const pose = this.pose;
+    const row = pose ? pose.row : ROW[this.facing];
+    const col = pose ? pose.col : this.moving ? Math.floor(this.anim) % 4 : 4 + (Math.floor(this.anim) % 2);
     this.tex.offset.set(col / COLS, 1 - (row + 1) / ROWS);
     // snap to the pixel grid so the sprite never shimmers between texels
     const snap = (v) => Math.round(v * PX) / PX;
-    this.sprite.position.set(snap(this.pos.x), snap(this.pos.y), snap(this.pos.z));
-    this.shadow.position.set(this.pos.x, this.pos.y + 0.02, this.pos.z + 0.05);
+    const x = this.pos.x + (pose ? Math.round(pose.dx) / PX : 0), z = this.pos.z + (pose?.dz ?? 0);
+    // stepping about in a fight: stand on whatever ground is there
+    const y = pose ? this.groundAt(x, z) ?? this.pos.y : this.pos.y;
+    this.sprite.position.set(snap(x), snap(y), snap(z));
+    this.sprite.rotation.z = pose?.tilt ?? 0;
+    this.shadow.position.set(x, y + 0.02, z + 0.05);
   }
 }

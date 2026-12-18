@@ -11,8 +11,13 @@ import { ChunkStreamer } from "./world/chunks.js";
 import { buildFlora } from "./world/flora.js";
 import { FxLayer } from "./render/fxLayer.js";
 import { Post } from "./render/post.js";
+import { Motes } from "./render/motes.js";
 import { Player } from "./entities/player.js";
 import { Hud } from "./ui/hud.js";
+import { Battle } from "./battle/battle.js";
+import { BattleStage } from "./battle/stage.js";
+import { rollEncounter, makeBeast } from "./battle/beasts.js";
+import { PLAYER } from "./config.js";
 
 const pitch = THREE.MathUtils.degToRad(CAMERA.pitchDeg);
 // ?zoom=2 renders twice as many pixels (sees twice as far): handy for looking over a castle
@@ -58,6 +63,7 @@ const chunks = new ChunkStreamer(map, atlas, scene, flora, ZOOM);
 // --- pixelfx: braziers on the two great towers, torches at the gate, a campfire in the court,
 //     birds over the castle, butterflies in the woods, and the fires of every rival stronghold
 const fx = new FxLayer(scene, pitch);
+const motes = new Motes(scene);
 for (const t of castle.towerTops) {
   if (t.big) fx.add("brazier", t.x, t.y + 0.05, t.z + 0.6, { light: { intensity: 40, distance: 12, dy: 1.6 }, cull: 60 });
 }
@@ -81,6 +87,7 @@ const spawn = params.has("x")
   ? { x: +params.get("x"), z: +params.get("z") }
   : visitFort ? { x: visitFort.gate.x + 0.5, z: visitFort.gate.z + 4 } : saved ?? castle.spawn;
 const player = new Player(scene, map, pitch, spawn);
+player.stats = window.claude?.hot?.data?.stats;
 chunks.update(player.pos.x, player.pos.z, true);
 
 // --- camera, sized so one texel is one internal pixel at the player's depth
@@ -90,6 +97,39 @@ const camTarget = new THREE.Vector3().copy(player.pos);
 
 const post = new Post(renderer);
 const hud = new Hud(hudCanvas, map);
+
+// --- wild encounters: walking through tall grass, every so many tiles a beast springs out
+const stage = new BattleStage(scene, pitch, map, camera, flora);
+const battle = new Battle(player.sheetCanvas, stage);
+const homeX = castle.spawn.x, homeZ = castle.spawn.z;
+const nextEncounter = () => PLAYER.encounterEvery[0] + Math.random() * (PLAYER.encounterEvery[1] - PLAYER.encounterEvery[0]);
+let encounterAt = nextEncounter();
+let calm = 2; // seconds of peace after a fight (and at the start)
+function checkEncounter(dt) {
+  calm = Math.max(0, calm - dt);
+  if (!player.moving || calm > 0 || params.has("peace")) return;
+  const k = map.idx(Math.floor(player.pos.x), Math.floor(player.pos.z));
+  if (!map.brush[k]) return;
+  player.brushWalked += player.stepped;
+  if (player.brushWalked < encounterAt) return;
+  startBattle(rollEncounter(map.biome[k], map.forest[k] > 0.2, Math.hypot(player.pos.x - homeX, player.pos.z - homeZ)));
+}
+function startBattle(pack) {
+  player.brushWalked = 0;
+  encounterAt = nextEncounter();
+  keys.clear();
+  player.moving = false;
+  player.sprinting = false;
+  battle.start(player, pack, hudCanvas.width, hudCanvas.height);
+}
+battle.onEnd = (result) => {
+  calm = 3;
+  if (result === "defeat") {
+    player.hp = player.maxHp;
+    player.stamina = player.maxStamina;
+    window.__game.teleport(castle.spawn.x, castle.spawn.z);
+  }
+};
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
@@ -111,32 +151,48 @@ resize();
 // --- input
 const keys = new Set();
 window.addEventListener("keydown", (e) => {
+  if (e.code.startsWith("Arrow") || e.code === "Space") e.preventDefault();
+  if (battle.active) {
+    if (!e.repeat) battle.key(e.code);
+    return;
+  }
   keys.add(e.code);
   if (e.code === "KeyM") hud.showMap = !hud.showMap;
-  if (e.code.startsWith("Arrow") || e.code === "Space") e.preventDefault();
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 window.addEventListener("blur", () => keys.clear());
 
 // keep Kael where they stood across a page reload or a new version
-window.claude?.hot?.snapshot?.(() => ({ pos: { x: player.pos.x, z: player.pos.z } }));
+window.claude?.hot?.snapshot?.(() => ({ pos: { x: player.pos.x, z: player.pos.z }, stats: player.stats }));
 window.addEventListener("pointerdown", () => window.focus());
 
 // --- loop
 const timer = new THREE.Timer();
 timer.connect(document);
 let time = 0;
+let framing = false;
 function frame() {
   timer.update();
   const dt = Math.min(0.05, timer.getDelta());
   time += dt;
 
-  player.update(dt, keys);
+  if (battle.active) battle.update(dt);
+  else {
+    player.update(dt, keys);
+    checkEncounter(dt);
+  }
   hud.update(dt, player);
 
-  // camera eases after the player, a little ahead of where they're heading
-  camTarget.lerp(new THREE.Vector3(player.pos.x, player.pos.y + 1, player.pos.z), Math.min(1, dt * 6));
-  camera.position.set(camTarget.x, camTarget.y + Math.sin(pitch) * camDist, camTarget.z + Math.cos(pitch) * camDist);
+  // camera eases after the player; in a fight it cuts (under the wipe) to frame Kael and the beasts
+  if (battle.showing) {
+    if (!framing) camTarget.copy(stage.center);
+    framing = true;
+  } else {
+    if (framing) camTarget.set(player.pos.x, player.pos.y + 1, player.pos.z);
+    framing = false;
+    camTarget.lerp(new THREE.Vector3(player.pos.x, player.pos.y + 1, player.pos.z), Math.min(1, dt * 6));
+  }
+  camera.position.set(camTarget.x + battle.shakeX / PX, camTarget.y + Math.sin(pitch) * camDist, camTarget.z + Math.cos(pitch) * camDist);
   camera.lookAt(camTarget);
 
   // shadow box follows the player, snapped to its texels so shadows don't crawl
@@ -149,16 +205,22 @@ function frame() {
   chunks.update(player.pos.x, player.pos.z);
   flora.update(time);
   fx.update(dt, time, player.pos);
+  motes.update(dt, time, player.pos, map);
 
   post.render(scene, camera, { focusDist: camDist, time });
-  hud.draw(player, time);
+  hud.draw(player, time, battle.showing);
+  battle.draw(hud.ctx, hudCanvas.width, hudCanvas.height);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 // handy in the console: __game.player.pos, __game.teleport(x, z)
 window.__game = {
-  player, map, castle, forts, scene, camera, renderer, fx, chunks,
+  player, map, castle, forts, scene, camera, renderer, fx, chunks, battle, stage,
+  /** Start a fight now: __game.fight("wolf", "wolf") */
+  fight(...kinds) {
+    startBattle(kinds.map((k) => makeBeast(k, 1)));
+  },
   teleport(x, z) {
     player.pos.set(x, map.heightAt(x, z), z);
     camTarget.copy(player.pos);

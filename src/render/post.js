@@ -38,7 +38,7 @@ const FINAL = /* glsl */ `
   varying vec2 vUv;
   uniform sampler2D tScene, tDepth, tBlur, tBloom;
   uniform vec2 res;           // internal resolution
-  uniform float near, far, focusDist, focusBand, focusRange, aspect, time, bloomK, dofK;
+  uniform float near, far, focusDist, focusBand, focusRange, aspect, time, bloomK, dofK, aoK;
   uniform vec3 shaftColor;
 
   float linDepth(float d) {
@@ -53,17 +53,36 @@ const FINAL = /* glsl */ `
     return 0.0;
   }
 
+  // screen-space ambient occlusion on the low-res depth: neighbours nearer to the camera than this pixel
+  // (within reach) shade it. Creases, wall feet and the ground under sprites darken; the shade is tinted
+  // warm, as if light bounced off the red ground (a cheap stand-in for global illumination).
+  float occlusion(vec2 pix, float d) {
+    float occ = 0.0;
+    float r = clamp(90.0 / d, 1.5, 6.0); // radius in pixels, smaller far away
+    for (int k = 0; k < 12; k++) {
+      float a = float(k) * 2.399 + 0.6;
+      float rr = r * (0.35 + 0.65 * fract(float(k) * 0.618));
+      vec2 o = vec2(cos(a), sin(a)) * rr / res;
+      float n = linDepth(texture2D(tDepth, pix + o).x);
+      float dz = d - n;
+      occ += smoothstep(0.04, 0.35, dz) * smoothstep(2.2, 0.8, dz);
+    }
+    return occ / 12.0;
+  }
+
   void main() {
     vec2 ip = floor(vUv * res);
     vec2 pix = (ip + 0.5) / res;
     vec3 sharp = texture2D(tScene, pix).rgb;
     vec3 blur = texture2D(tBlur, vUv).rgb;
     float dist = linDepth(texture2D(tDepth, pix).x);
+    float ao = dist < far * 0.98 ? occlusion(pix, dist) : 0.0;
+    sharp *= mix(vec3(1.0), vec3(0.42, 0.34, 0.36), ao * aoK);
 
     // depth of field around the focus plane, plus the miniature-look bands at the top and bottom
     float coc = smoothstep(focusBand, focusBand + focusRange, abs(dist - focusDist));
-    coc = max(coc, smoothstep(0.72, 1.0, vUv.y) * 0.9);
-    coc = max(coc, smoothstep(0.2, 0.0, vUv.y) * 0.75);
+    coc = max(coc, smoothstep(0.66, 0.98, vUv.y));
+    coc = max(coc, smoothstep(0.24, 0.0, vUv.y) * 0.9);
     vec3 col = mix(sharp, blur, clamp(coc * dofK, 0.0, 1.0));
 
     col += texture2D(tBloom, vUv).rgb * bloomK;
@@ -74,17 +93,19 @@ const FINAL = /* glsl */ `
     float shaft = pow(max(0.0, bands), 6.0) * smoothstep(0.25, 1.0, vUv.y) * smoothstep(1.0, 0.1, vUv.x);
     col += shaftColor * shaft * 0.12;
 
-    // to display gamma, then grade
+    // filmic shoulder for the highlights (lamps and bloom roll off instead of clipping), then display gamma
+    col = col / (1.0 + col * 0.28) * 1.18;
     col = pow(max(col, 0.0), vec3(1.0 / 2.2));
-    col = (col - 0.5) * 1.07 + 0.5;
+    // the HD-2D grade: crushed, slightly cool shadows, warm glowing mids and highlights, rich colour
+    col = col * col * (3.0 - 2.0 * col) * 0.55 + col * 0.45;   // partial S-curve: contrast
     float luma = dot(col, vec3(0.299, 0.587, 0.114));
-    col = mix(vec3(luma), col, 1.1);                 // a touch more saturation
-    col *= vec3(1.03, 1.0, 0.95);                      // warm
-    col = mix(col, col * vec3(0.92, 0.95, 1.08), smoothstep(0.5, 0.0, luma) * 0.4); // cool shadows
+    col = mix(vec3(luma), col, 1.18);
+    col *= mix(vec3(0.86, 0.9, 1.02), vec3(1.06, 1.0, 0.9), smoothstep(0.1, 0.7, luma));
+    col = max(col - 0.018, 0.0) * 1.02;                            // deeper blacks
 
-    vec2 vc = (vUv - 0.5) * vec2(aspect * 0.75, 1.0);
-    float vig = smoothstep(0.95, 0.35, length(vc));
-    col *= mix(0.5, 1.0, vig);
+    vec2 vc = (vUv - 0.5) * vec2(aspect * 0.7, 1.0);
+    float vig = smoothstep(0.9, 0.25, length(vc));
+    col *= mix(0.35, 1.0, vig);
 
     // a light ordered dither snapped to the pixel grid: 8-bit grain without banding
     float levels = 48.0;
@@ -113,7 +134,7 @@ export class Post {
         tScene: { value: null }, tDepth: { value: null }, tBlur: { value: null }, tBloom: { value: null },
         res: { value: new THREE.Vector2() }, near: { value: 1 }, far: { value: 100 },
         focusDist: { value: 30 }, focusBand: { value: 3 }, focusRange: { value: 14 },
-        aspect: { value: 1 }, time: { value: 0 }, bloomK: { value: 0.9 }, dofK: { value: 1 },
+        aspect: { value: 1 }, time: { value: 0 }, bloomK: { value: 1.1 }, dofK: { value: 1 }, aoK: { value: 0.85 },
         shaftColor: { value: new THREE.Color("#ffd6a0") },
       },
     });

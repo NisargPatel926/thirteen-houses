@@ -6,9 +6,11 @@ import { HOUSES, PLAYER, WORLD_W, WORLD_H } from "../config.js";
 import { drawSigilCtx } from "./sigils.js";
 import { T, REGIONS } from "../world/heightmap.js";
 
-const GOLD = "#d9b25a", GOLD_DARK = "#6a4a1a", INK = "#120c0e", PANEL = "rgba(18,10,14,0.78)";
+export const GOLD = "#d9b25a", GOLD_DARK = "#6a4a1a";
+export const INK = "#120c0e";
+const PANEL = "rgba(18,10,14,0.78)";
 
-function text(ctx, str, x, y, font = "mini", color = "#f4e6c8", shadow = INK) {
+export function text(ctx, str, x, y, font = "mini", color = "#f4e6c8", shadow = INK) {
   x = Math.round(x); y = Math.round(y);
   if (shadow) {
     ctx.fillStyle = shadow;
@@ -18,7 +20,7 @@ function text(ctx, str, x, y, font = "mini", color = "#f4e6c8", shadow = INK) {
   rasterText(str, font, (px, py) => ctx.fillRect(x + px, y + py, 1, 1));
 }
 
-function panel(ctx, x, y, w, h) {
+export function panel(ctx, x, y, w, h) {
   ctx.fillStyle = PANEL;
   ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
   ctx.fillStyle = GOLD;
@@ -30,7 +32,7 @@ function panel(ctx, x, y, w, h) {
   ctx.fillRect(x + 2, y + 1, w - 4, 1);
 }
 
-function bar(ctx, x, y, w, v, max, c1, c2, flash) {
+export function bar(ctx, x, y, w, v, max, c1, c2, flash) {
   ctx.fillStyle = INK;
   ctx.fillRect(x - 1, y - 1, w + 2, 6);
   ctx.fillStyle = "#2a1e22";
@@ -129,10 +131,11 @@ export class Hud {
     this.fade = Math.max(0, this.fade - dt * 0.8);
   }
 
-  draw(player, time) {
+  draw(player, time, inBattle = false) {
     const { ctx } = this;
     const W = this.canvas.width, H = this.canvas.height;
     ctx.clearRect(0, 0, W, H);
+    if (inBattle) return; // the battle draws its own panels
 
     // --- status panel
     const me = HOUSES.find((h) => h.id === PLAYER.house);
@@ -143,6 +146,7 @@ export class Hud {
     ctx.fillRect(11, 11, 14, 14);
     drawSigilCtx(ctx, me.sigil, 13, 13, 1, INK, "#f4e6c8");
     text(ctx, PLAYER.name.toUpperCase(), 30, 10, "big", "#f4e6c8");
+    text(ctx, "LV" + player.level, 62, 12, "mini", GOLD);
     text(ctx, "HOUSE " + me.name.toUpperCase(), 30, 20, "mini", GOLD);
     text(ctx, "HP", 10, 31, "mini", "#f08a7a");
     bar(ctx, 22, 31, 64, player.hp, player.maxHp, "#c8323a", "#f0707a");

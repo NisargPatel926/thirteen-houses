@@ -32,10 +32,16 @@ export const PLAYER = {
   sprintDrain: 24, // per second
   staminaRegen: 18, // per second, after a short pause
   staminaDelay: 0.6,
+  // battle
+  level: 1,
+  atk: 12, // includes the iron gladius
+  def: 4,
+  spd: 8,
+  encounterEvery: [7, 18], // tiles walked through tall grass between wild encounters (random in this range)
 };
 
 export const CAMERA = {
   fov: 28,
   pitchDeg: 34,
-  minInternalH: 180, // the low-res render is about this tall (pixels are integer-scaled up): lower = chunkier
+  minInternalH: 240, // the low-res render is about this tall (pixels are integer-scaled up): lower = chunkier
 };

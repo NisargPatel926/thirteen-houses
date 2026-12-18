@@ -265,10 +265,16 @@ export function buildFlora(map, scene, pitch, sunDir, reach = 1) {
   const sd = new THREE.Vector2(sunDir.x, sunDir.z).normalize().negate();
   const shadowLen = 0.85;
 
+  let clear = null;
   let activeKey = "";
   return {
     group,
     /** Fill the instanced meshes with the plants of these chunks (chunk index = cj * CW + ci). */
+    /** Keep a box of ground bare (a battlefield), or null to grow it back. Applied on the next setActive. */
+    setClear(box) {
+      clear = box;
+      activeKey = null;
+    },
     setActive(chunks) {
       const key = chunks.join(",");
       if (key === activeKey) return;
@@ -281,6 +287,7 @@ export function buildFlora(map, scene, pitch, sunDir, reach = 1) {
           const a = buckets[id][ch];
           for (let p = 0; p < a.length && c < cap; p += 4, c++) {
             const x = a[p], y = a[p + 1], z = a[p + 2], sc = a[p + 3], scale = Math.abs(sc);
+            if (clear && x > clear.x0 && x < clear.x1 && z > clear.z0 && z < clear.z1) { c--; continue; }
             s.set(sc, scale, scale);
             m.compose(v.set(x, y, z), q, s);
             mesh.setMatrixAt(c, m);

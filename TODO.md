@@ -14,14 +14,17 @@
 - [ ] Per-house perks (e.g. Vulcan crafts cheaper, Diana tracks animals, Neptune swims)
 
 ## Combat (turn-based, RPG style)
-- [ ] Encounter trigger on the overworld (touch an enemy or animal), transition into a battle scene
-      (pixelfx has transitions: `transitions/slash-wipe`, `iris`, `shatter-wipe`)
-- [ ] Turn order by speed; actions: Attack (melee), Weapon skill, Item, Defend, Flee
+- [x] Encounters in tall grass, slash-wipe transition, fight staged in the 3D world
+- [x] Turn order by speed; Attack, Power Strike, Defend, Flee; guard points and BREAK
+- [ ] Items and weapon skills in the command menu
+- [ ] Weaknesses per beast (shown as slots under each enemy, revealed when hit)
+- [ ] Redraw the beasts at double resolution (they are drawn at 2x art pixels for now)
 - [ ] Unarmed melee for everyone; weapons picked up on the map: swords, axes, spears, guns
 - [ ] Hook up pixelfx `moves/*`, `melee/*`, `impacts/*`, `projectiles/*` with their `act` timing
       (wind-up, hit-stop freeze, recovery) for every attack
 - [ ] Enemies: rival house soldiers, wild animals (wolves, boars, canyon cats, river serpents)
-- [ ] Health and stamina grow from fighting other houses and animals (XP to stats)
+- [x] Health and stamina grow from fighting animals (XP to levels)
+- [ ] Fights with rival house soldiers
 
 ## Resources and base building
 - [ ] Resources: stone, wood, water, food, armor, grav boots (rare tech drops)
@@ -32,7 +35,7 @@
 - [ ] Capturing a rival house's stronghold: siege, then their standard is raised over the castle
 
 ## World
-- [ ] Proper strongholds for the other 12 houses (now banner camps), each in its own style
+- [x] Proper strongholds for the other 12 houses, each in its own style
 - [ ] Pluto's cave interior, Vulcan's forge, Neptune's harbour, Venus's lakeside
 - [ ] Day/night cycle (pixelfx fireflies, aurora, shooting stars at night; braziers matter more)
 - [ ] Weather (dust storms for Mars, rain)
