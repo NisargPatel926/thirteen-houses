@@ -1,6 +1,6 @@
 # Thirteen Houses: The Proving
 
-An HD-2D (Octopath-style) pixel-art web game. Thirteen houses, each named for a Roman god, fight for a
+A 3D web game in the style of a miniature diorama. Thirteen houses, each named for a Roman god, fight for a
 Martian canyon valley. You play Kael of House Mars.
 
 ## Run it
@@ -23,28 +23,39 @@ Space or Enter to confirm, Esc to go back.
 
 ## How it's built
 
-- **three.js** renders the world as a diorama. The valley is a 480x368 tile heightmap in half-unit
-  terraces, streamed in 32-tile chunks around the player, with temperate, cold, snow, ash and desert biomes, with pixel-art textures drawn in code (`src/world/`).
-- **HD-2D look** (`src/render/post.js`): art pixels are sized so the view is about 240 of them tall
-  (`minInternalH` in `src/config.js`), but the 3D scene renders at full screen resolution: textures stay
-  nearest-sampled pixel art while lighting, shadows and edges are smooth. A final pass mixes the scene with a smooth blurred copy
-  by depth (tilt-shift depth of field), then adds screen-space ambient occlusion, bloom, light shafts, a filmic
-  grade, a vignette and a light ordered dither. Drifting motes (dust, snow, embers, sand) follow the biome
-  (`src/render/motes.js`).
-- **Sprites** (the hero, trees, banners) are camera-facing billboards. One texel is one screen pixel at
-  the focus distance, and they cast real shadows.
+- **three.js** renders the world as a miniature diorama seen from above. The valley is a 480x368 tile
+  heightmap in half-unit terraces, streamed in 32-tile chunks around the player, with temperate, cold,
+  snow, ash and desert biomes (`src/world/`).
+- **Art made in Blender** (`tools/blender/`, run with the `bpy` Python module): every tree, bush, rock,
+  grass tuft, cliff stone and bridge piece is modelled in code and exported to `public/models/kit.glb`;
+  leaf clusters, needle sprays and grass are rendered with Cycles into `foliage.png`; the ground of every
+  tile type (`ground.jpg`) and the castles' stone, flagstones, shingles, planks, hedges, bark and gates
+  (`build.jpg`, `gate.png`) are seamless patches modelled in 3D and rendered from above. Rebuild with:
+
+      pip install bpy
+      python3 tools/blender/kit.py      # models (add --atlas to re-render the foliage, --preview for a sheet)
+      python3 tools/blender/ground.py   # ground textures
+      python3 tools/blender/build.py    # castle materials and gate
+
+  The game instances the models (`src/world/flora.js`, `cliffs.js`) and tints the neutral stone and roof
+  textures to each house's colours (`src/world/buildMats.js`).
+- **Diorama look** (`src/render/post.js`): full-resolution rendering with multisampling, then ambient
+  occlusion, tilt-shift depth of field, bloom, soft light shafts, a warm filmic grade and a vignette.
+  Drifting motes (dust, snow, embers, sand) follow the biome (`src/render/motes.js`).
+- **Characters** (`src/entities/models.js`): Kael, the townsfolk and the beasts are low-poly 3D models
+  animated in code (walk, run, jump, attack, hurt).
 - **Terrain** (`src/world/terrainMesh.js`): the map is a tile grid, but the ground isn't drawn as
   square blocks. Each point takes its height from a noise-warped blend of nearby tiles
   (`surfaceSrc` in `src/world/heightmap.js`), and the mesh is built with marching squares on a grid of
-  4x4 cells per tile, so cliffs, terraces and shorelines follow smooth, wandering contours with straight
-  and 45 degree walls. Kael, townsfolk and plants stand on that same surface. Castles, roads, crop
-  fields and bridges keep their straight edges. A shader blends neighbouring ground types along noisy
-  pixel edges, and water has shoreline foam and glints. Chunks are built a few milliseconds per frame.
+  4x4 cells per tile, so cliffs, terraces and shorelines follow smooth, wandering contours. Cliff and bank
+  walls are faced with stacked Blender stones. The shader blends the ground textures of neighbouring
+  tiles along noisy edges, and water has shoreline foam and glints. Chunks are built a few milliseconds
+  per frame.
 - **Sound** (`src/audio/sound.js`): all music and effects are synthesised with Web Audio, no audio
   files. Music follows the biome, castles, battles, victory and defeat.
 - **Gates and townsfolk** (`src/world/gates.js`, `src/entities/npcs.js`): every castle gate swings open
   when Kael or a townsperson walks up to it. Each house has a gate guard and walkers going in and out.
-- **pixelfx** (github:patch-gg/pixelfx) drives the braziers, torches, campfire, birds and butterflies.
+- **pixelfx** (github:patch-gg/pixelfx) drives the braziers, torches, campfires and fountains (birds and butterflies are small 3D models).
   Each effect draws into its own pixel frame. Its colour and light buffers are uploaded as textures on
   two planes in the 3D scene, so the effects get depth testing, fog, depth of field and bloom like
   everything else (`src/render/fxLayer.js`).
@@ -54,7 +65,7 @@ Space or Enter to confirm, Esc to go back.
   (walls or palisades, gatehouse, towers, halls, roofs) in its own style, from Apollo's temple to
   Pluto's black spires.
 - **Combat** (`src/battle/`): turn-based fights in the world where the encounter happened. Beasts
-  appear as lit sprites beside Kael (`stage.js`); the fight runs as a coroutine script (`battle.js`).
+  appear as 3D models beside Kael (`stage.js`); the fight runs as a coroutine script (`battle.js`).
   Every beast has guard points: hits chip them, and at zero it breaks, losing a turn and taking
   more damage. Victories give XP and levels.
 
