@@ -969,6 +969,97 @@ def build_castle_kit(coll, mat):
     return objs
 
 
+# ---- dressing: flowers, stumps, fallen logs, mushrooms, fences ---------------------------------------------
+
+def flowers(name, seed, coll, mat, petal, centre="#f0c838", n=8):
+    """A patch of wildflowers: thin stems, a pair of leaves each, a ring of petals round a bright centre."""
+    rng = random.Random(seed)
+    B = Builder()
+    stem = W_("#3e6a2a")
+    for k in range(n):
+        a = rng.uniform(0, math.tau)
+        rr = 0.06 + 0.22 * math.sqrt(rng.random())
+        x, y = math.cos(a) * rr, math.sin(a) * rr
+        h = rng.uniform(0.18, 0.34)
+        lean = (rng.uniform(-0.12, 0.12), rng.uniform(-0.12, 0.12))
+        block(B, (x, y, h / 2), (0.018, 0.018, h), stem, bevel=0, ao=0.3, tilt=lean)
+        tx, ty = x + lean[0] * h / 2, y + lean[1] * h / 2
+        block(B, (x + 0.03, y, 0.05), (0.07, 0.018, 0.012), W_("#4a7a30"), bevel=0, ao=0, yaw=a)
+        pc = W_(petal, rng.uniform(0.9, 1.08))
+        r = rng.uniform(0.05, 0.07)
+        b = rng.random() * math.pi
+        for q in (0, math.pi / 2):
+            block(B, (tx, ty, h), (r * 2, r * 0.75, 0.012), pc, bevel=0, ao=0, yaw=b + q)
+        block(B, (tx, ty, h + 0.01), (r * 0.7, r * 0.7, 0.02), W_(centre), bevel=0, ao=0, yaw=b + 0.78)
+    return B.finish(name, mat, coll)
+
+
+def stump(name, seed, coll, mat):
+    rng = random.Random(seed)
+    B = Builder()
+    bark = lambda p: W_("#5a3e28", 0.75 + 0.25 * min(1, p.z / 0.4) + 0.08 * math.sin(math.atan2(p.y, p.x) * 11))
+    r = rng.uniform(0.22, 0.28)
+    lathe(B, [(r * 1.25, 0.0), (r * 1.05, 0.08), (r, 0.2), (r * 0.98, 0.36), (r * 0.9, 0.38), (0.0, 0.39)], 12,
+          lambda p: W_("#b48a58") if p.z > 0.37 and math.hypot(p.x, p.y) < r * 0.92 else bark(p))
+    for k in range(4):
+        a = k / 4 * math.tau + rng.uniform(-0.3, 0.3)
+        hull(B, [(math.cos(a) * r * 0.7, math.sin(a) * r * 0.7, 0.18), (math.cos(a) * r * 0.7 + 0.04, math.sin(a) * r * 0.7, 0.0),
+                 (math.cos(a) * (r + 0.22), math.sin(a) * (r + 0.22), 0.0), (math.cos(a) * (r + 0.2), math.sin(a) * (r + 0.2), 0.04),
+                 (math.cos(a + 0.25) * r, math.sin(a + 0.25) * r, 0.0)], lambda p, n: bark(p))
+    return B.finish(name, mat, coll)
+
+
+def fallen_log(name, seed, coll, mat):
+    """A log lying along x: octagonal rings hulled into a rough cylinder, pale sawn ends, a moss streak."""
+    rng = random.Random(seed)
+    B = Builder()
+    L, r = rng.uniform(1.3, 1.7), rng.uniform(0.15, 0.2)
+    pts = []
+    for x in (-L / 2, -L / 4, 0, L / 4, L / 2):
+        rr = r * rng.uniform(0.92, 1.05)
+        for k in range(9):
+            a = k / 9 * math.tau
+            pts.append((x, math.cos(a) * rr, r + math.sin(a) * rr))
+
+    def col(p, n):
+        if abs(n.x) > 0.8:
+            return W_("#b48a58")
+        if n.z > 0.75 and noise.noise(Vector((p.x * 4, p.y * 4, 7))) > 0.3:
+            return W_("#4e6a2a")
+        return W_("#5e4430", 0.8 + 0.2 * n.z)
+    hull(B, pts, col, smooth=0.7)
+    # a broken-off branch stub
+    hull(B, [(0.2, 0.1, r * 1.6), (0.26, 0.1, r * 1.6), (0.32, 0.34, r * 1.9), (0.36, 0.36, r * 1.95), (0.22, 0.14, r * 1.2), (0.3, 0.14, r * 1.2)], lambda p, n: W_("#5e4430"))
+    return B.finish(name, mat, coll)
+
+
+def mushrooms(name, seed, coll, mat, cap="#a8341e", spots=True):
+    rng = random.Random(seed)
+    B = Builder()
+    for k in range(rng.randint(3, 5)):
+        a = rng.uniform(0, math.tau)
+        rr = 0.03 + 0.12 * rng.random()
+        x, y = math.cos(a) * rr, math.sin(a) * rr
+        h = rng.uniform(0.07, 0.15)
+        cr = h * rng.uniform(0.55, 0.75)
+        lathe(B, [(0.0, 0.0), (0.02, 0.0), (0.017, h), (0.0, h)], 6, lambda p: W_("#e8dcc4"), center=(x, y, 0))
+        c = W_(cap, rng.uniform(0.85, 1.1))
+        lathe(B, [(0.0, h - 0.01), (cr, h - 0.005), (cr * 0.92, h + cr * 0.3), (cr * 0.55, h + cr * 0.62), (0.0, h + cr * 0.72)], 10,
+              lambda p: W_("#f4ecdc") if spots and noise.noise(p * 60) > 0.35 else c, center=(x, y, 0))
+    return B.finish(name, mat, coll)
+
+
+def fence(name, seed, coll, mat):
+    """One unit of split-rail fence along x: a post at the -x end, two rails to the next post."""
+    rng = random.Random(seed)
+    B = Builder()
+    beam(B, (-0.5, 0, 0.36), (0.1, 0.1, 0.72), W_("#6a4a2e"), rng.random(), grain_axis=2)
+    block(B, (-0.5, 0, 0.73), (0.12, 0.12, 0.04), W_("#4e3622"), bevel=0.015, ao=0)
+    for z in (0.3, 0.58):
+        beam(B, (0.0, 0.0, z + rng.uniform(-0.02, 0.02)), (1.06, 0.06, 0.07), W_(rng.choice(WOODS)), rng.random(), grain_axis=0)
+    return B.finish(name, mat, coll)
+
+
 # ---- grass -------------------------------------------------------------------------------------------
 
 def grass(B, rng, cell, n, w, h, spread=0.12):
@@ -1054,6 +1145,14 @@ def build_all(coll, mat):
     objs.append(bridge_post("bridgePost.0", 461, coll, mat))
     objs.append(bridge_pile("bridgePile.0", 462, coll, mat))
     objs += build_castle_kit(coll, mat)
+    for v, (petal, centre) in enumerate((("#f4f0e8", "#f0c838"), ("#f2c63a", "#c0701c"), ("#e0506a", "#f0d050"), ("#8a6ad8", "#f4e070"))):
+        objs.append(flowers(f"flowers.{v}", 500 + v, coll, mat, petal, centre))
+    for v in range(2):
+        objs.append(stump(f"stump.{v}", 510 + v, coll, mat))
+        objs.append(fallen_log(f"log.{v}", 515 + v, coll, mat))
+        objs.append(fence(f"fence.{v}", 525 + v, coll, mat))
+    objs.append(mushrooms("mushroom.0", 520, coll, mat))
+    objs.append(mushrooms("mushroom.1", 521, coll, mat, cap="#8a6a44", spots=False))
     for v in range(2):
         objs.append(grass_model(f"tuft.{v}", "grass", 300 + v, coll, mat, 3, 0.42, 0.36))
         objs.append(grass_model(f"tuftDry.{v}", "grassDry", 310 + v, coll, mat, 3, 0.42, 0.36))
@@ -1111,6 +1210,8 @@ def main():
         print(f"  {o.name:16s} {sum(len(p.vertices) - 2 for p in o.data.polygons):6d} tris")
     if "--preview" in sys.argv:
         preview(objs, os.path.join(CACHE, "kit_preview.png"))
+    if "--preview-dress" in sys.argv:
+        preview([o for o in objs if o.name.split(".")[0] in ("flowers", "stump", "log", "fence", "mushroom")], os.path.join(CACHE, "dress_preview.png"))
     if "--preview-castle" in sys.argv:
         preview([o for o in objs if o.name[0] in "cp" and o.name[1].isupper()], os.path.join(CACHE, "castle_preview.png"))
     for o in bpy.context.scene.objects:

@@ -12,7 +12,7 @@ import { flatten, markSolid as markTiles, clearSolid as clearTiles, T, B } from 
 import { STONES } from "./textures.js";
 import { bannerTexture } from "./castle.js";
 import {
-  ArchKit, stoneMaterial, buildMaterial, bbox, placed, parapet, ringParapet, drum, disc, windowsAlong,
+  ArchKit, stoneMaterial, buildMaterial, propsMaterial, bbox, placed, parapet, ringParapet, drum, disc, windowsAlong,
   buttresses, prism, cone, pyramid, dome, taper,
 } from "./archKit.js";
 
@@ -640,6 +640,15 @@ export function buildFortresses(map, scene) {
     const gp = w(c.gate.x, y, c.gate.z);
     const gate = { x: gp.x, y, z: gp.z, door: xf(cx, c.gate.door)[1], scale: c.gate.scale * S, width: c.gate.width * S };
     const [X0, Z0] = xf(c.bounds.X0, c.bounds.Z0), [X1, Z1] = xf(c.bounds.X1, c.bounds.Z1);
+    // stores stacked outside the gate, at their own size (not scaled up with the walls)
+    const stores = new ArchKit();
+    const lay = [[-5.2, 1.3, "pBarrel", 0], [-5.9, 1.9, "pBarrel", 0], [-5.0, 2.3, "pCrate", 0.3], [5.3, 1.4, "pCrate", -0.2], [6.1, 1.6, "pCrate", 0.5], [5.6, 2.4, "pBarrel", 0]];
+    for (const [dx, dz, name, yaw] of lay) {
+      const px = gp.x + dx, pz = gp.z + dz;
+      stores.add("props", placed(name, px, y, pz, yaw));
+      markTiles(map, px - 0.35, pz - 0.35, px + 0.35, pz + 0.35);
+    }
+    group.add(stores.build({ props: propsMaterial() }));
     out.push({ house: h, gate, bounds: { X0, X1, Z0, Z1 }, fx, y, cx, cz });
   }
   XF = null;

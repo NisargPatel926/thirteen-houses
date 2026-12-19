@@ -283,7 +283,7 @@ requestAnimationFrame(frame);
 
 // handy in the console: __game.player.pos, __game.teleport(x, z)
 window.__game = {
-  player, map, castle, forts, folk, gates, sound, scene, camera, renderer, fx, chunks, battle, stage, hud, flora,
+  player, map, castle, forts, folk, gates, sound, scene, camera, renderer, fx, chunks, battle, stage, hud, flora, post,
   /** Start a fight now: __game.fight("wolf", "wolf") */
   fight(...kinds) {
     startBattle(kinds.map((k) => makeBeast(k, 1)));
