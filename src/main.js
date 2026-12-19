@@ -1,9 +1,8 @@
-// Thirteen Houses: The Proving. Boots the valley, House Mars's castle, Kael, and the HD-2D renderer.
+// Thirteen Houses: The Proving. Boots the valley, House Mars's castle, Kael, and the diorama renderer.
 
 import * as THREE from "three";
 import { CAMERA, PX, WORLD_W, WORLD_H, HOUSES } from "./config.js";
 import { buildHeightmap } from "./world/heightmap.js";
-import { buildTerrainAtlas, waterTexture } from "./world/textures.js";
 import { buildWater } from "./world/terrainMesh.js";
 import { buildCastle } from "./world/castle.js";
 import { buildFortresses, buildBridges } from "./world/fortress.js";
@@ -29,30 +28,30 @@ const view = document.getElementById("view");
 const hudCanvas = document.getElementById("hud");
 
 const renderer = new THREE.WebGLRenderer({ canvas: view, antialias: false, powerPreference: "high-performance" });
-renderer.setPixelRatio(1);
+renderer.setPixelRatio(1); // sizes below are in device pixels
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
-const HAZE = new THREE.Color("#e2c6a4"); // a bright, sunlit distance
+const HAZE = new THREE.Color("#e8d4b0"); // a bright, sunlit distance
 scene.background = HAZE;
 scene.fog = new THREE.Fog(HAZE, 60, 130);
 
-// --- light: a low afternoon sun from the south-west, warm sky, rust-red bounce from the ground
-// sky fill is cool (blue-violet shadows, as in HD-2D daylight), the bounce from the ground warm
-const hemi = new THREE.HemisphereLight("#c8d2f4", "#8a5a40", 1.5);
+// --- light: a warm afternoon sun from the south-west; the sky fill is cool (blue-violet shadows), the
+// bounce from the ground warm
+const hemi = new THREE.HemisphereLight("#d4dcf2", "#7a6c56", 1.65);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight("#ffe0b0", 3.3);
+const sun = new THREE.DirectionalLight("#fff0d0", 3.0);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
 const sc = sun.shadow.camera;
-sc.left = -34; sc.right = 34; sc.top = 34; sc.bottom = -34; sc.near = 1; sc.far = 120;
+sc.left = -40; sc.right = 40; sc.top = 40; sc.bottom = -40; sc.near = 1; sc.far = 140;
 sun.shadow.bias = -0.0006;
 sun.shadow.normalBias = 0.03;
-sun.shadow.radius = 2.5; // soft shadow edges
+sun.shadow.radius = 3; // soft shadow edges
 scene.add(sun, sun.target);
-const SUN_OFFSET = new THREE.Vector3(-36, 40, 9);
+const SUN_OFFSET = new THREE.Vector3(-40, 52, 14);
 
 // --- world
 const map = buildHeightmap();
@@ -69,8 +68,8 @@ window.addEventListener("pointerdown", unlockSound);
 const gates = new Gates(scene);
 gates.add(castle.gate.x, castle.gate.y, castle.gate.door, castle.gate.scale, "mars");
 for (const f of forts.list) gates.add(f.gate.x, f.gate.y, f.gate.door, f.gate.scale, f.house.id);
-const atlas = buildTerrainAtlas();
-const water = buildWater(map, waterTexture());
+const atlas = null; // the terrain is painted in its shader
+const water = buildWater(map);
 scene.add(water);
 const flora = buildFlora(map, scene, pitch, SUN_OFFSET, ZOOM);
 const chunks = new ChunkStreamer(map, atlas, scene, flora, ZOOM);
@@ -88,7 +87,7 @@ fx.add("campfire", castle.courtyard.x + 3, castle.courtyard.y, castle.courtyard.
 fx.addMover("bird", castle.gate.x, castle.gate.y + 9, castle.gate.z - 4, 9, 0.35, { cull: 60 });
 fx.addMover("bird", castle.gate.x + 6, castle.gate.y + 11, castle.gate.z - 2, 12, 0.27, { phase: 2, cull: 60 });
 for (const [u, v] of [[0.41, 0.4], [0.75, 0.42], [0.73, 0.26], [0.5, 0.53]]) {
-  fx.addMover("butterfly", u * WORLD_W, 2.2, v * WORLD_H, 3, 0.5, { phase: u * 10 });
+  fx.addMover("butterfly", u * WORLD_W, map.heightAt(u * WORLD_W, v * WORLD_H) + 1.4, v * WORLD_H, 3, 0.5, { phase: u * 10 });
 }
 for (const f of forts.list)
   for (const e of f.fx) fx.add(e.kind, e.x, e.y, e.z, { light: e.light ?? undefined, cull: e.cull ?? 40 });
@@ -110,9 +109,11 @@ const folk = new Townsfolk(scene, map, pitch, [
 player.stats = window.claude?.hot?.data?.stats;
 chunks.update(player.pos.x, player.pos.z, true);
 
-// --- camera, sized so one texel is one internal pixel at the player's depth
+// --- camera: a fixed tilt, far enough back to show CAMERA.viewH world units top to bottom
 const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, 1, 200);
 let camDist = 34;
+let camBase = 34; // the explore distance; fights pull in closer
+const BATTLE_ZOOM = 0.72;
 const camTarget = new THREE.Vector3().copy(player.pos);
 
 const post = new Post(renderer);
@@ -153,19 +154,23 @@ battle.onEnd = (result) => {
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
-  renderer.setSize(w, h, false);
-  const scale = Math.max(1, Math.floor(h / (CAMERA.minInternalH * ZOOM)));
-  const iw = Math.ceil(w / scale), ih = Math.ceil(h / scale);
-  // the world renders at full resolution (capped for slow GPUs); the HUD stays at art-pixel scale
-  const ss = Math.min(scale, Math.max(1, Math.floor(2400 / iw)));
-  post.setSize(iw, ih, ss);
-  motes.mat.size = ss; // a mote is one art pixel
-  hud.resize(iw, ih);
-  camera.aspect = iw / ih;
-  camDist = ih / PX / (2 * Math.tan(THREE.MathUtils.degToRad(CAMERA.fov / 2)));
+  // render at the device's resolution, capped for slow GPUs
+  const dpr = Math.min(window.devicePixelRatio || 1, Math.sqrt(CAMERA.maxPixels / (w * h)));
+  const fw = Math.round(w * dpr), fh = Math.round(h * dpr);
+  renderer.setSize(fw, fh, false);
+  view.style.width = w + "px";
+  view.style.height = h + "px";
+  post.setSize(fw, fh);
+  motes.mat.size = Math.max(1.5, fh / 400);
+  // the HUD keeps its crisp pixel style on a small canvas
+  const scale = Math.max(1, Math.floor(h / CAMERA.hudH));
+  hud.resize(Math.ceil(w / scale), Math.ceil(h / scale));
+  camera.aspect = w / h;
+  camBase = camDist = (CAMERA.viewH * ZOOM) / (2 * Math.tan(THREE.MathUtils.degToRad(CAMERA.fov / 2)));
+  camera.near = Math.max(1, camDist - 30);
   camera.far = camDist + 140 * ZOOM;
-  scene.fog.near = camDist + 22 * ZOOM;
-  scene.fog.far = camDist + 95 * ZOOM;
+  scene.fog.near = camDist + 18 * ZOOM;
+  scene.fog.far = camDist + 90 * ZOOM;
   camera.updateProjectionMatrix();
 }
 window.addEventListener("resize", resize);
@@ -227,10 +232,10 @@ function frame() {
 
   // camera eases after the player; in a fight it cuts (under the wipe) to frame Kael and the beasts
   if (battle.showing) {
-    if (!framing) camTarget.copy(stage.center);
+    if (!framing) { camTarget.copy(stage.center); camDist = camBase * BATTLE_ZOOM; }
     framing = true;
   } else {
-    if (framing) camTarget.set(player.pos.x, player.pos.y + 1, player.pos.z);
+    if (framing) { camTarget.set(player.pos.x, player.pos.y + 1, player.pos.z); camDist = camBase; }
     framing = false;
     camTarget.lerp(new THREE.Vector3(player.pos.x, player.pos.y + 1, player.pos.z), Math.min(1, dt * 6));
   }

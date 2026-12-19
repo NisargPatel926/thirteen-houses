@@ -41,7 +41,9 @@ export const PLAYER = {
 };
 
 export const CAMERA = {
-  fov: 28,
-  pitchDeg: 34,
-  minInternalH: 240, // the low-res render is about this tall (pixels are integer-scaled up): lower = chunkier
+  fov: 30,
+  pitchDeg: 50, // a high overhead view over the diorama
+  viewH: 21, // world units visible top to bottom at the focus distance
+  hudH: 240, // the HUD is drawn on a canvas about this many pixels tall, scaled up crisply
+  maxPixels: 2560 * 1440, // render resolution cap (device pixels), for slow GPUs
 };

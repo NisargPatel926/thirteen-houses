@@ -1,116 +1,209 @@
-// Turns the tile grid into a diorama: flat ground tops and stacked rock faces wherever the ground steps
-// down. Edges follow the map's natural contours (map.surfaceSrc), drawn on a fine grid inside each tile,
-// so cliffs and shores wander instead of following tile squares. Plus an animated water sheet.
+// Turns the tile grid into a diorama: flat ground tops and rocky cliff faces wherever the ground steps
+// down. Edges follow the map's natural contours (map.surfaceSrc), drawn with marching squares on a fine
+// grid inside each tile, so cliffs and shores wander instead of following tile squares. Plus the water.
+//
+// Nothing here uses a texture image: the ground and rock are painted in the shader from the tile data,
+// at full screen resolution, so the look stays soft and painterly however close the camera is.
 
 import * as THREE from "three";
-import { SLOT } from "./textures.js";
 import { T } from "./heightmap.js";
 import { WATER_LEVEL } from "../config.js";
 import { hash2 } from "../util/rng.js";
 
-// lip (the top band of a cliff face, with the ground's colour spilling over the edge) per ground type
-const LIP_FOR = {
-  [T.GRASS]: SLOT.cliffLip.grass, [T.GRASS_DRY]: SLOT.cliffLip.dry, [T.SOIL]: SLOT.cliffLip.soil,
-  [T.SAND]: SLOT.cliffLip.sand, [T.FOREST]: SLOT.cliffLip.forest, [T.SNOW]: SLOT.cliffLip.snow,
-  [T.ROCK]: SLOT.cliffLip.rock, [T.ROCK_LIGHT]: SLOT.cliffLip.rock, [T.ROAD]: SLOT.cliffLip.dry, [T.PAVE]: SLOT.cliffLip.rock,
-  [T.TUNDRA]: SLOT.cliffLip2.tundra, [T.ICE]: SLOT.cliffLip2.ice, [T.ASH]: SLOT.cliffLip2.ash,
-  [T.DUNE]: SLOT.cliffLip2.dune, [T.FIELD]: SLOT.cliffLip2.field,
-};
-
 export const CHUNK = 32;
 
+// ground colours per tile type: shadow, mid, light, and a fleck colour for painterly detail
+const GROUND = {
+  [T.GRASS]: ["#4c6a26", "#76963a", "#9cb04a", "#c8cc72"],
+  [T.GRASS_DRY]: ["#7a7432", "#a09448", "#c2b062", "#ddd090"],
+  [T.SOIL]: ["#7a3e26", "#9c5636", "#b87048", "#d08e66"],
+  [T.SAND]: ["#b8925a", "#d6b47c", "#ead09a", "#f6e6c2"],
+  [T.ROCK]: ["#5e524a", "#7c6e62", "#998a7a", "#b8a896"],
+  [T.ROCK_LIGHT]: ["#7a7068", "#988c80", "#b4a898", "#d0c6b8"],
+  [T.PAVE]: ["#6e645c", "#8e8276", "#aa9e90", "#c6bcae"],
+  [T.ROAD]: ["#8c6440", "#a87c52", "#c29866", "#d8b488"],
+  [T.FOREST]: ["#2e4620", "#44622c", "#5c7c36", "#88a050"],
+  [T.RIVERBED]: ["#4e4c44", "#66625a", "#7e786c", "#9a9484"],
+  [T.SNOW]: ["#aebcd6", "#d4def0", "#f2f6fc", "#ffffff"],
+  [T.TUNDRA]: ["#6c7656", "#8a9470", "#a8ae8a", "#c6c8a8"],
+  [T.ICE]: ["#7ea6c2", "#a6c8de", "#cce4f2", "#f0faff"],
+  [T.ASH]: ["#2e2a2e", "#423c40", "#585054", "#7a6c6a"],
+  [T.DUNE]: ["#a85a32", "#c87444", "#e09058", "#f0b07a"],
+  [T.FIELD]: ["#8c7424", "#b8982e", "#dcbe48", "#f0dc7a"],
+};
+// cliff rock per tile type: shadow, mid, light
+const ROCK_DEFAULT = ["#5a4e46", "#86766a", "#b0a090"];
+const ROCK = {
+  [T.SNOW]: ["#5e6676", "#8c94a4", "#c0c8d4"], [T.ICE]: ["#5e6676", "#8c94a4", "#c0c8d4"],
+  [T.TUNDRA]: ["#5c5e58", "#868a7e", "#b0b2a4"], [T.ASH]: ["#1c1a20", "#34303a", "#524c56"],
+  [T.DUNE]: ["#6e3420", "#9a5436", "#c27a52"], [T.SOIL]: ["#6a3624", "#94543a", "#b87858"],
+  [T.SAND]: ["#7a6248", "#a68a68", "#ccb290"],
+};
+const col3 = (h) => new THREE.Color(h);
+
 /**
- * Material shared by every terrain chunk. On tile tops, each art pixel looks up its ground type at a
- * noise-jittered spot, so grass, sand, dirt and snow meet along ragged, organic edges (still on the pixel
- * grid) instead of square tile seams. Neighbours at a different height don't bleed across cliff edges, and
- * flagstones and crop fields keep their crisp borders. Cliff faces use their atlas slots as before.
+ * Material shared by every terrain chunk. Ground tops look up the tile type under each fragment and blend
+ * with neighbours at the same height through noise, so grass, sand and dirt meet in soft, ragged
+ * patches; each type is painted from three tones over two scales of noise plus fine flecks. Cliff faces
+ * are stacked boulders (a cell pattern with lit tops and dark joints) with the ground spilling over the
+ * lip. Flagstones and crop fields keep crisp edges.
  */
 export function terrainMaterial(atlas, map) {
-  const mat = new THREE.MeshLambertMaterial({ map: atlas.tex, vertexColors: true });
-  // tile data: R = ground type, G = height in quarter units
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: false });
+  // tile data: R = ground type, G = height in quarter units, B = biome
   const { W, H } = map;
   const data = new Uint8Array(W * H * 4);
   for (let k = 0; k < W * H; k++) {
     data[k * 4] = map.type[k];
     data[k * 4 + 1] = Math.max(0, Math.min(255, Math.round(map.height[k] * 4 + 8)));
+    data[k * 4 + 2] = map.biome[k];
     data[k * 4 + 3] = 255;
   }
   const tiles = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
   tiles.magFilter = tiles.minFilter = THREE.NearestFilter;
   tiles.needsUpdate = true;
-  const slots = [];
-  for (let t = 0; t < 16; t++) slots.push(new THREE.Vector2(...(SLOT.top[t] ?? SLOT.top[T.GRASS])));
+  const g0 = [], g1 = [], g2 = [], g3 = [], r0 = [], r1 = [], r2 = [];
+  for (let t = 0; t < 16; t++) {
+    const g = GROUND[t] ?? GROUND[T.GRASS];
+    g0.push(col3(g[0])); g1.push(col3(g[1])); g2.push(col3(g[2])); g3.push(col3(g[3]));
+    const r = ROCK[t] ?? ROCK_DEFAULT;
+    r0.push(col3(r[0])); r1.push(col3(r[1])); r2.push(col3(r[2]));
+  }
   const uniforms = {
     tTiles: { value: tiles },
     mapSize: { value: new THREE.Vector2(W, H) },
-    atlasGrid: { value: new THREE.Vector2(atlas.cols, atlas.rows) },
-    tilePx: { value: atlas.tile },
-    slots: { value: slots },
+    g0: { value: g0 }, g1: { value: g1 }, g2: { value: g2 }, g3: { value: g3 },
+    r0: { value: r0 }, r1: { value: r1 }, r2: { value: r2 },
   };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vTerr;\nvarying float vY;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvTerr = vec3(position.x, position.z, normal.y);\nvY = position.y;");
+      .replace("#include <common>", "#include <common>\nattribute vec3 aInfo;\nvarying vec3 vInfo;\nvarying vec3 vWp;\nvarying vec3 vNrm;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvInfo = aInfo;\nvWp = position;\nvNrm = normal;");
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
         `#include <common>
-        varying vec3 vTerr;
-        varying float vY;
+        varying vec3 vInfo; // walls: ground type, depth below the cliff top, shade
+        varying vec3 vWp, vNrm;
         uniform sampler2D tTiles;
-        uniform vec2 mapSize, atlasGrid, slots[16];
-        uniform float tilePx;
+        uniform vec2 mapSize;
+        uniform vec3 g0[16], g1[16], g2[16], g3[16], r0[16], r1[16], r2[16];
         float th(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        vec2 th2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
         float vnoise(vec2 p) {
           vec2 i = floor(p), f = fract(p);
           f = f * f * (3.0 - 2.0 * f);
           return mix(mix(th(i), th(i + vec2(1, 0)), f.x), mix(th(i + vec2(0, 1)), th(i + vec2(1, 1)), f.x), f.y);
         }
-        vec4 tileAt(vec2 t) { return texture2D(tTiles, (t + 0.5) / mapSize); }
-        bool crisp(float t) { return t == 6.0 || t == 15.0; } // flagstones, crop fields`,
+        float fbm(vec2 p) { return vnoise(p) * 0.55 + vnoise(p * 2.03 + 7.1) * 0.28 + vnoise(p * 4.1 + 3.3) * 0.17; }
+        vec4 tileAt(vec2 t) { return texture2D(tTiles, (clamp(t, vec2(0.0), mapSize - 1.0) + 0.5) / mapSize); }
+        bool crisp(float t) { return t == 6.0 || t == 15.0; } // flagstones, crop fields
+        int ti(vec4 t) { return int(t.r * 255.0 + 0.5); }
+        // F1 cell noise: distance to the nearest and second-nearest feature point, and that cell's id
+        vec3 cells(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          float d1 = 8.0, d2 = 8.0; vec2 id = vec2(0.0);
+          for (int y = -1; y <= 1; y++)
+            for (int x = -1; x <= 1; x++) {
+              vec2 o = vec2(float(x), float(y));
+              vec2 r = o + th2(i + o) * 0.8 + 0.1 - f;
+              float d = dot(r, r);
+              if (d < d1) { d2 = d1; d1 = d; id = i + o; }
+              else if (d < d2) d2 = d;
+            }
+          return vec3(sqrt(d1), sqrt(d2), th(id));
+        }
+        // a ground type painted at world point p (xz)
+        vec3 paint(int t, vec2 p, float big, float mid, float fine) {
+          // broad patches, then a mid-scale mottle, then short brush strokes, then flecks of light and dark
+          vec2 sp = mat2(0.8, -0.6, 0.6, 0.8) * p;
+          float strokes = vnoise(sp * vec2(9.0, 3.2)) * 0.6 + vnoise(sp * vec2(3.1, 15.0) + 4.0) * 0.4;
+          vec3 c = mix(g0[t], g1[t], 0.3 + 0.6 * smoothstep(0.15, 0.85, big));
+          c = mix(c, g2[t], smoothstep(0.5, 0.9, mid) * 0.65);
+          c *= 0.86 + strokes * 0.26;
+          c = mix(c, g3[t], step(0.94, fine) * 0.5);
+          c = mix(c, g0[t] * 0.85, step(fine, 0.05) * 0.4);
+          if (t == 6) {
+            // flagstones: irregular slabs with dark joints
+            vec3 s = cells(p * 1.7);
+            c *= 0.82 + s.z * 0.3;
+            c = mix(c * 0.45, c, smoothstep(0.02, 0.09, s.y - s.x));
+          } else if (t == 15) {
+            // crop rows running north-south
+            float row = abs(fract(p.x * 2.0) - 0.5);
+            c = mix(g0[t] * 0.8, c, smoothstep(0.12, 0.22, row));
+          } else if (t == 7) {
+            // packed path: a few pebbles
+            vec3 s = cells(p * 6.0);
+            c = mix(c, g3[t], smoothstep(0.18, 0.1, s.x) * step(0.8, s.z) * 0.6);
+          }
+          return c;
+        }`,
       )
       .replace(
         "#include <map_fragment>",
-        `#ifdef USE_MAP
-        if (vTerr.z > 0.9) {
-          // the art pixel this fragment belongs to, the tile under it, and the tile its ground comes from
-          // (near a natural edge the ground can belong to a neighbouring tile)
-          vec2 q = (floor(vTerr.xy * tilePx) + 0.5) / tilePx;
-          vec2 own = floor(q);
+        `
+        vec2 p = vWp.xz;
+        float big = fbm(p * 0.35), mid = fbm(p * 1.6 + 11.0), fine = th(floor(p * 22.0));
+        if (vNrm.y > 0.9) {
+          // ---- ground: the tile under this point (or the neighbour at this height, near a natural edge)
+          vec2 own = floor(p);
           vec4 me = tileAt(own);
-          float fy = floor(max(0.0, vY * 4.0 + 8.0) + 0.5); // this ground's height, coded like the tile data
+          float fy = floor(max(0.0, vWp.y * 4.0 + 8.0) + 0.5);
           if (abs(me.g * 255.0 - fy) > 0.5) {
-            // the ground here belongs to a neighbouring tile: the nearest one at this height
             float bd = 9.0;
             for (int dj = -1; dj <= 1; dj++)
               for (int di = -1; di <= 1; di++) {
                 vec2 c = own + vec2(float(di), float(dj));
                 vec4 o = tileAt(c);
-                float d = distance(q, c + 0.5) + (crisp(o.r * 255.0) ? 2.0 : 0.0);
+                float d = distance(p, c + 0.5) + (crisp(o.r * 255.0) ? 2.0 : 0.0);
                 if (abs(o.g * 255.0 - fy) < 0.5 && d < bd) { bd = d; me = o; }
               }
           }
-          vec2 n = vec2(vnoise(q * 1.7), vnoise(q * 1.7 + 31.7)) * 0.75 + vec2(vnoise(q * 4.1 + 7.3), vnoise(q * 4.1 + 19.1)) * 0.35 - 0.55;
-          vec2 pick = floor(q + n);
-          vec4 other = tileAt(pick);
-          float t = me.r * 255.0;
-          if (abs(other.g - me.g) < 0.001 && !crisp(t) && !crisp(other.r * 255.0) && all(greaterThanEqual(pick, vec2(0.0))) && all(lessThan(pick, mapSize)))
-            t = other.r * 255.0;
-          vec2 slot = slots[int(t + 0.5)];
-          vec2 f = fract(q);
-          if (th(own * 1.31) < 0.5) f.x = 1.0 - f.x; // mirrored variants hide the repeat
-          vec2 uvA = vec2((slot.x + f.x) / atlasGrid.x, 1.0 - (slot.y + f.y) / atlasGrid.y);
-          diffuseColor *= texture2D(map, uvA);
+          int tm = ti(me);
+          vec3 col = paint(tm, p, big, mid, fine);
+          if (!crisp(float(tm))) {
+            // blend with the four nearest tile centres at the same height, through noise
+            vec2 q = p - 0.5 + (vec2(vnoise(p * 1.3), vnoise(p * 1.3 + 9.0)) - 0.5) * 0.9;
+            vec2 b0 = floor(q), f = fract(q);
+            vec3 acc = vec3(0.0); float wsum = 0.0;
+            for (int k = 0; k < 4; k++) {
+              vec2 o = vec2(float(k & 1), float(k >> 1));
+              vec4 tt = tileAt(b0 + o);
+              int tk = ti(tt);
+              float w = (o.x > 0.5 ? f.x : 1.0 - f.x) * (o.y > 0.5 ? f.y : 1.0 - f.y);
+              if (abs(tt.g * 255.0 - fy) > 0.5 || crisp(float(tk))) w = 0.0;
+              w = pow(w, 2.5);
+              acc += (tk == tm ? col : paint(tk, p, big, mid, fine)) * w;
+              wsum += w;
+            }
+            if (wsum > 1e-4) col = acc / wsum;
+          }
+          diffuseColor.rgb *= col;
         } else {
-          #include <map_fragment>
+          // ---- cliff: stacked boulders, the ground spilling over the top
+          int tm = int(vInfo.x + 0.5);
+          float along = vWp.x + vWp.z;
+          vec3 s = cells(vec2(along * 2.4, vWp.y * 3.4));
+          float joint = smoothstep(0.03, 0.12, s.y - s.x);
+          float lit = clamp(1.0 - s.x * 1.4, 0.0, 1.0); // rounded: centres catch more light
+          vec3 rc = mix(r0[tm], r1[tm], 0.35 + s.z * 0.5);
+          rc = mix(rc, r2[tm], lit * lit * 0.55);
+          rc *= 0.9 + fine * 0.15;
+          rc = mix(r0[tm] * 0.45, rc, joint);
+          // the lip: ground colour hanging over the top edge in a ragged band
+          float lipEdge = 0.1 + vnoise(vec2(along * 3.0, 0.0)) * 0.14;
+          float depth = vInfo.y;
+          vec3 gc = paint(tm, p + vec2(0.0, vWp.y), big, mid, fine) * 0.85;
+          vec3 col = depth < lipEdge ? gc : rc;
+          col *= mix(1.0, 0.75, smoothstep(lipEdge, lipEdge + 0.05, depth) * smoothstep(lipEdge + 0.25, lipEdge, depth)); // lip shadow
+          diffuseColor.rgb *= col * vInfo.z;
         }
-        #else
-        #include <map_fragment>
-        #endif`,
+        `,
       );
   };
-  mat.customProgramCacheKey = () => "terrain-blend";
+  mat.customProgramCacheKey = () => "terrain-paint";
   return mat;
 }
 
@@ -130,44 +223,36 @@ export function buildTerrainChunk(map, atlas, mat, ci, cj) {
  * several frames. Returns the mesh.
  */
 export function* buildTerrainChunkSteps(map, atlas, mat, ci, cj) {
-  // vertex buffers, grown as needed (6 vertices per quad)
+  // vertex buffers, grown as needed: position, normal, and info (walls: ground type, depth below the
+  // cliff top, shade; tops: unused)
   let cap = 4096, nv = 0;
-  let pos = new Float32Array(cap * 3), nor = new Float32Array(cap * 3), uv = new Float32Array(cap * 2);
-  let col = new Float32Array(cap * 3);
+  let pos = new Float32Array(cap * 3), nor = new Float32Array(cap * 3), inf = new Float32Array(cap * 3);
   const grow = () => {
     cap *= 2;
     const g3 = (a) => { const b = new Float32Array(cap * 3); b.set(a); return b; };
-    const g2 = (a) => { const b = new Float32Array(cap * 2); b.set(a); return b; };
-    pos = g3(pos); nor = g3(nor); col = g3(col); uv = g2(uv);
+    pos = g3(pos); nor = g3(nor); inf = g3(inf);
   };
-  const { cols, rows, tile } = atlas;
-  const aw = cols * tile, ah = rows * tile;
-  const inset = 0.02; // in texels, against bleeding
-  const u0 = [0, 0]; // the shader works out the ground texture from the world position: top uvs are unused
-  const { W, H, height, type, biome } = map;
+  const { W, H, height, type } = map;
+  const TOP = [0, 0, 1];
 
-  function vert(p, t, n, shade) {
-    const i3 = nv * 3, i2 = nv * 2;
+  function vert(p, f, n) {
+    const i3 = nv * 3;
     pos[i3] = p[0]; pos[i3 + 1] = p[1]; pos[i3 + 2] = p[2];
     nor[i3] = n[0]; nor[i3 + 1] = n[1]; nor[i3 + 2] = n[2];
-    col[i3] = col[i3 + 1] = col[i3 + 2] = shade;
-    uv[i2] = t[0]; uv[i2 + 1] = t[1];
+    inf[i3] = f[0]; inf[i3 + 1] = f[1]; inf[i3 + 2] = f[2];
     nv++;
   }
-  // a quad from 4 corners (counter-clockwise seen from the front), uv per corner, normal, brightness
-  function quad(a, b, c, d, uvs, n, shade) {
+  // a quad from 4 corners (counter-clockwise seen from the front), info per corner, normal
+  function quad(a, b, c, d, fs, n) {
     if (nv + 6 > cap) grow();
-    vert(a, uvs[0], n, shade); vert(b, uvs[1], n, shade); vert(c, uvs[2], n, shade);
-    vert(a, uvs[0], n, shade); vert(c, uvs[2], n, shade); vert(d, uvs[3], n, shade);
+    vert(a, fs[0], n); vert(b, fs[1], n); vert(c, fs[2], n);
+    vert(a, fs[0], n); vert(c, fs[2], n); vert(d, fs[3], n);
   }
-  function tri(a, b, c, n, shade) {
+  function tri(a, b, c, n) {
     if (nv + 3 > cap) grow();
-    vert(a, u0, n, shade); vert(b, u0, n, shade); vert(c, u0, n, shade);
+    vert(a, TOP, n); vert(b, TOP, n); vert(c, TOP, n);
   }
-  // atlas uv of (u, v) inside a slot, u/v in 0..1 with v from the top of the slot
-  function suv([c, r], u, v) {
-    return [(c * tile + inset + (tile - 2 * inset) * u) / aw, 1 - (r * tile + inset + (tile - 2 * inset) * v) / ah];
-  }
+  const TOPS = [TOP, TOP, TOP, TOP];
 
   // which tile each cell takes its height from, with a one-cell border from the neighbouring chunks
   const i0 = ci * CHUNK, j0 = cj * CHUNK;
@@ -248,45 +333,19 @@ export function* buildTerrainChunkSteps(map, atlas, mat, ci, cj) {
       }
       for (let r = 0; r < hgt; r++) for (let q = 0; q < w; q++) used[(b + r) * SW + a + q] = 1;
       const x0 = cx(a), x1 = cx(a + w), z0 = cz(b), z1 = cz(b + hgt);
-      quad([x0, h, z1], [x1, h, z1], [x1, h, z0], [x0, h, z0], [u0, u0, u0, u0], up, 1);
+      quad([x0, h, z1], [x1, h, z1], [x1, h, z0], [x0, h, z0], TOPS, up);
     }
 
-  // a cliff wall along (A -> B) from `top` down to `bot`, facing normal n, its texture continuing along
-  // the dominant axis; split where it crosses a tile border so each tile-width shows one cliff texture
+  // a cliff wall along (A -> B) from `top` down to `bot`, facing normal n. The shader paints it from the
+  // world position; it needs the ground type above, how far below the cliff's top edge each corner is
+  // (the ground spills over the lip only where this wall starts at a ledge), and a shade that darkens
+  // toward the foot of tall cliffs.
   function wall(A, B, n, top, bot, lip, k, lowest, highest) {
-    const ax = Math.abs(B[0] - A[0]) >= Math.abs(B[1] - A[1]) ? 0 : 1;
-    const c0 = A[ax], c1 = B[ax];
-    const lo = Math.min(c0, c1), hi = Math.max(c0, c1);
-    const cut = Math.floor(lo + 1e-6) + 1;
-    if (cut < hi - 1e-6) {
-      const t = (cut - c0) / (c1 - c0);
-      const M = [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t];
-      wall(A, M, n, top, bot, lip, k, lowest, highest);
-      wall(M, B, n, top, bot, lip, k, lowest, highest);
-      return;
-    }
-    const tileC = Math.floor((lo + hi) / 2);
-    const fwd = c1 >= c0; // u grows from A to B as seen from outside
-    let ua = fwd ? c0 - tileC : tileC + 1 - c0, ub = fwd ? c1 - tileC : tileC + 1 - c1;
-    const t = type[k], basalt = biome[k] === 3;
-    const other = Math.floor((ax ? A[0] : A[1]) * SUB + 0.5);
-    const face = Math.round(n[0] * 2) + 5 * Math.round(n[2] * 2);
-    let first = lip;
-    for (let tp = top; tp > bot + 1e-4; ) {
-      const bt = Math.max(bot, tp - 1);
-      const frac = tp - bt;
-      let s;
-      if (first && LIP_FOR[t]) s = LIP_FOR[t];
-      else if (basalt) s = SLOT.cliffBasalt;
-      else s = t === T.SOIL || t === T.DUNE ? SLOT.cliffSoil : bt < 0.6 ? SLOT.cliffDark : SLOT.cliff;
-      let pa = ua, pb = ub;
-      if (hash2(tileC * 2 + ax, other, face * 31 + Math.round(tp * 2)) < 0.5) { pa = 1 - pa; pb = 1 - pb; }
-      const uvs = [suv(s, pa, frac), suv(s, pb, frac), suv(s, pb, 0), suv(s, pa, 0)];
-      const sh = 0.75 + 0.25 * Math.min(1, (tp - lowest) / Math.max(1, highest - lowest));
-      quad([A[0], bt, A[1]], [B[0], bt, B[1]], [B[0], tp, B[1]], [A[0], tp, A[1]], uvs, n, sh);
-      tp = bt;
-      first = false;
-    }
+    const t = type[k];
+    const lipTop = lip ? top : top + 1;
+    const shade = (y) => 0.72 + 0.28 * Math.min(1, (y - lowest) / Math.max(1, highest - lowest));
+    const fb = [t, lipTop - bot, shade(bot)], ft = [t, lipTop - top, shade(top)];
+    quad([A[0], bot, A[1]], [B[0], bot, B[1]], [B[0], top, B[1]], [A[0], top, A[1]], [fb, fb, ft, ft], n);
   }
 
   // squares where the ground changes height
@@ -304,7 +363,7 @@ export function* buildTerrainChunkSteps(map, atlas, mat, ci, cj) {
       const levels = [...new Set(hs)].sort((p, q) => p - q);
       const lowest = levels[0], highest = levels[levels.length - 1];
       // the lowest level covers the whole square (higher ground sits on top of it)
-      if (lowest >= 0) quad([x0, lowest, z1], [x1, lowest, z1], [x1, lowest, z0], [x0, lowest, z0], [u0, u0, u0, u0], up, 1);
+      if (lowest >= 0) quad([x0, lowest, z1], [x1, lowest, z1], [x1, lowest, z0], [x0, lowest, z0], TOPS, up);
       for (let li = 1; li < levels.length; li++) {
         const L = levels[li], Lp = levels[li - 1];
         // the part of the square at or above L: corners in, plus midpoints of edges that cross
@@ -318,7 +377,7 @@ export function* buildTerrainChunkSteps(map, atlas, mat, ci, cj) {
         // its top
         for (let v = 1; v + 1 < poly.length; v++) {
           const A = poly[0], B = poly[v], C = poly[v + 1];
-          tri([A[0], L, A[1]], [C[0], L, C[1]], [B[0], L, B[1]], up, 1); // corners run clockwise from above
+          tri([A[0], L, A[1]], [C[0], L, C[1]], [B[0], L, B[1]], up); // corners run clockwise from above
         }
         // its edge: consecutive midpoints, walled down to the next level, facing away from the middle
         let mx = 0, mz = 0;
@@ -345,8 +404,7 @@ export function* buildTerrainChunkSteps(map, atlas, mat, ci, cj) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.BufferAttribute(pos.slice(0, nv * 3), 3));
   geo.setAttribute("normal", new THREE.BufferAttribute(nor.slice(0, nv * 3), 3));
-  geo.setAttribute("uv", new THREE.BufferAttribute(uv.slice(0, nv * 2), 2));
-  geo.setAttribute("color", new THREE.BufferAttribute(col.slice(0, nv * 3), 3));
+  geo.setAttribute("aInfo", new THREE.BufferAttribute(inf.slice(0, nv * 3), 3));
   geo.computeBoundingSphere();
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
@@ -354,41 +412,49 @@ export function* buildTerrainChunkSteps(map, atlas, mat, ci, cj) {
   return mesh;
 }
 
-export function buildWater(map, tex) {
+export function buildWater(map) {
   // one big sheet; the river beds and sea floor sit beneath it, so it only shows over water tiles
   const geo = new THREE.PlaneGeometry(map.W + 40, map.H + 40, 1, 1);
   geo.rotateX(-Math.PI / 2);
   geo.translate(map.W / 2, WATER_LEVEL, map.H / 2);
-  // where the water laps at the land: a soft mask, high on water tiles that touch dry ground
+  // distance from the shore, in tiles (0 at the bank, up to 6 out in open water), linearly filtered so
+  // the shallows, the foam and the deep colour follow smooth contours
   const { W, H } = map;
-  const shore = new Uint8Array(W * H * 4);
+  const dist = new Float32Array(W * H).fill(99);
+  const q = [];
   for (let j = 0; j < H; j++)
     for (let i = 0; i < W; i++) {
       const k = j * W + i;
-      if (!map.water[k]) continue;
-      let dry = 0;
-      for (let dj = -1; dj <= 1; dj++)
-        for (let di = -1; di <= 1; di++) {
-          const ni = i + di, nj = j + dj;
-          if (ni >= 0 && nj >= 0 && ni < W && nj < H && !map.water[nj * W + ni] && !map.bridge[nj * W + ni]) dry++;
-        }
-      shore[k * 4] = Math.min(255, dry * 70);
-      shore[k * 4 + 3] = 255;
+      if (!map.water[k] || map.bridge[k]) { dist[k] = 0; q.push(k); }
     }
-  const shoreTex = new THREE.DataTexture(shore, W, H, THREE.RGBAFormat);
+  for (let h = 0; h < q.length; h++) {
+    const k = q[h], i = k % W, j = (k / W) | 0;
+    if (dist[k] >= 6) continue;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const ni = i + di, nj = j + dj;
+      if (ni < 0 || nj < 0 || ni >= W || nj >= H) continue;
+      const n = nj * W + ni;
+      if (dist[n] > dist[k] + 1) { dist[n] = dist[k] + 1; q.push(n); }
+    }
+  }
+  const data = new Uint8Array(W * H * 4);
+  for (let k = 0; k < W * H; k++) {
+    data[k * 4] = Math.round((Math.min(6, dist[k]) / 6) * 255);
+    data[k * 4 + 3] = 255;
+  }
+  const shoreTex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
   shoreTex.magFilter = shoreTex.minFilter = THREE.LinearFilter;
   shoreTex.needsUpdate = true;
   const uniforms = {
-    map: { value: tex },
     time: { value: 0 },
     tShore: { value: shoreTex },
     mapSize: { value: new THREE.Vector2(W, H) },
+    shallow: { value: new THREE.Color("#6fd6c4") },
+    deep: { value: new THREE.Color("#15607e") },
   };
-  const mat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, opacity: 0.82, depthWrite: false });
+  const mat = new THREE.MeshLambertMaterial({ color: "#ffffff", transparent: true, depthWrite: false });
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.time = uniforms.time;
-    shader.uniforms.tShore = uniforms.tShore;
-    shader.uniforms.mapSize = uniforms.mapSize;
+    Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec2 vWorldXZ;")
       .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWorldXZ = (modelMatrix * vec4(transformed,1.0)).xz;");
@@ -398,36 +464,38 @@ export function buildWater(map, tex) {
         uniform float time;
         uniform sampler2D tShore;
         uniform vec2 mapSize;
-        float wh(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 15731.743); }`)
+        uniform vec3 shallow, deep;
+        float wh(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 15731.743); }
+        float wn(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(wh(i), wh(i + vec2(1, 0)), f.x), mix(wh(i + vec2(0, 1)), wh(i + vec2(1, 1)), f.x), f.y);
+        }
+        // wave height: two layers of noise drifting against each other
+        float waves(vec2 p) {
+          return wn(p * 1.6 + vec2(time * 0.35, time * 0.22)) * 0.6 + wn(p * 3.4 - vec2(time * 0.28, -time * 0.4)) * 0.4;
+        }`)
       .replace(
         "#include <map_fragment>",
         `
-        // two layers of the pixel texture drifting against each other, snapped to the 16 px grid
-        vec2 p = vWorldXZ * 0.5;
-        vec2 a = floor((p + vec2(time * 0.05, time * 0.11)) * 32.0) / 32.0;
-        vec2 b = floor((p * 0.75 + vec2(-time * 0.07, time * 0.04)) * 32.0) / 32.0;
-        vec4 ca = texture2D(map, a);
-        vec4 cb = texture2D(map, b);
-        vec4 sampledDiffuseColor = vec4(max(ca.rgb, cb.rgb * 0.95), 1.0);
-        diffuseColor *= sampledDiffuseColor;
+        vec2 p = vWorldXZ;
+        float d = texture2D(tShore, p / mapSize).r; // 0 at the shore .. 1 in open water
+        vec3 wc = mix(shallow, deep, smoothstep(0.0, 0.75, d));
+        // ripples: light streaks where the wave surface faces the sun
+        float e = 0.06;
+        float h0 = waves(p), hx = waves(p + vec2(e, 0.0)), hz = waves(p + vec2(0.0, e));
+        vec2 slope = vec2(hx - h0, hz - h0) / e;
+        float facing = dot(normalize(vec3(-slope.x, 3.0, -slope.y)), normalize(vec3(-0.55, 0.62, 0.2)));
+        wc *= 0.86 + 0.24 * smoothstep(0.86, 1.0, facing);
+        wc = mix(wc, vec3(0.86, 0.98, 1.0), smoothstep(0.985, 0.998, facing) * 0.85);
+        // foam where the water laps at the bank, pulsing
+        float shoreLine = 1.0 - smoothstep(0.03, 0.13, d + (wn(p * 4.0 + time * 0.3) - 0.5) * 0.06);
+        float pulse = smoothstep(0.55, 0.75, wn(p * 2.5 - time * 0.5) * 0.7 + (1.0 - d * 8.0) * 0.5);
+        float foam = max(shoreLine * 0.9, pulse * (1.0 - smoothstep(0.08, 0.2, d)) * 0.6);
+        wc = mix(wc, vec3(0.95, 0.98, 1.0), foam);
+        diffuseColor.rgb = wc;
+        diffuseColor.a = mix(0.72, 0.93, smoothstep(0.0, 0.4, d)) + foam * 0.2;
         `,
-      )
-      .replace(
-        "#include <opaque_fragment>",
-        `#include <opaque_fragment>
-        {
-          // on the 16 px grid: sun glints that twinkle on and off, and surf that breaks along the shore
-          vec2 px = floor(vWorldXZ * 16.0);
-          float g = wh(px);
-          float tw = sin(time * (2.0 + g * 3.0) + g * 40.0);
-          float glint = step(0.985, g) * smoothstep(0.6, 1.0, tw);
-          float sh = texture2D(tShore, vWorldXZ / mapSize).r;
-          float wave = sin(sh * 9.0 - time * 1.6 + wh(floor(vWorldXZ * 2.0)) * 2.0);
-          float foam = step(0.35, sh) * step(0.55, wave + wh(px + 7.0) * 0.5) ;
-          gl_FragColor.rgb += vec3(1.0, 0.96, 0.86) * glint * 1.6;
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.92, 0.96, 1.0), foam * 0.75);
-          gl_FragColor.a = max(gl_FragColor.a, foam * 0.9);
-        }`,
       );
   };
   const mesh = new THREE.Mesh(geo, mat);

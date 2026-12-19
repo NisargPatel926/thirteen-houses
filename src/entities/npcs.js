@@ -3,64 +3,36 @@
 // Only the people near Kael are animated; the rest stand still until Kael comes close.
 
 import * as THREE from "three";
-import { buildNpcSheet, NPC_W, NPC_H, NPC_COLS, NPC_ROWS, NPC_ROW } from "./npcSprite.js";
-import { Pix, pixelTexture } from "../world/textures.js";
-import { PX } from "../config.js";
+import { buildPerson, animatePerson } from "./models.js";
+import { softShadowTexture } from "./player.js";
 
 const WALK = 1.5; // tiles per second
 const ACTIVE = 48; // only people this close to Kael move
-
-function blobShadow() {
-  const sp = new Pix(16, 8);
-  for (let y = 0; y < 8; y++)
-    for (let x = 0; x < 16; x++) {
-      const d = Math.hypot((x - 7.5) / 7.5, (y - 3.5) / 3.5);
-      if (d < 1) sp.set(x, y, [20, 10, 12, d < 0.6 ? 140 : 80]);
-    }
-  return pixelTexture(sp.flush());
-}
 
 export class Townsfolk {
   /** castles: [{ house: {id, color, dark}, gate: {x, y, z} }] */
   constructor(scene, map, pitch, castles) {
     this.map = map;
     this.list = [];
-    this.sheets = new Map();
-    const shadowMat = new THREE.MeshBasicMaterial({ map: blobShadow(), transparent: true, depthWrite: false });
-    const geo = new THREE.PlaneGeometry(NPC_W / PX, NPC_H / PX);
-    geo.translate(0, NPC_H / PX / 2 - 1 / PX, 0);
-    const shadowGeo = new THREE.PlaneGeometry(0.9, 0.45);
+    const shadowMat = new THREE.MeshBasicMaterial({ map: softShadowTexture(), transparent: true, depthWrite: false });
+    const shadowGeo = new THREE.PlaneGeometry(0.8, 0.8);
     let seed = 1;
-
-    const sheet = (kind, house, s) => {
-      const key = kind + house.id + (s % 3);
-      if (!this.sheets.has(key))
-        this.sheets.set(key, buildNpcSheet(kind, { primary: house.color, dark: house.dark, skin: s % 4, seed: s }).canvas);
-      return this.sheets.get(key);
-    };
 
     const person = (kind, house, x, z, route) => {
       const s = seed++;
-      const tex = pixelTexture(sheet(kind, house, s));
-      tex.repeat.set(1 / NPC_COLS, 1 / NPC_ROWS);
-      const mat = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
-      const m = new THREE.Mesh(geo, mat);
-      m.rotation.x = -pitch;
-      m.castShadow = true;
-      m.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tex, alphaTest: 0.5 });
-      m.renderOrder = 3;
+      const model = buildPerson({ kind, primary: house.color, dark: house.dark, skin: s % 4, seed: s });
       const sh = new THREE.Mesh(shadowGeo, shadowMat);
       sh.rotation.x = -Math.PI / 2;
       sh.renderOrder = 2;
-      scene.add(m, sh);
+      scene.add(model.root, sh);
       const p = {
-        kind, mesh: m, shadow: sh, tex,
+        kind, model, mesh: model.root, shadow: sh,
         pos: new THREE.Vector3(x, map.heightAt(x, z), z),
-        facing: "down", anim: Math.random() * 4, moving: false,
+        heading: 0, want: 0, walk: Math.random() * 6, speed: 0, t: Math.random() * 10, moving: false,
         route, leg: 0, wait: 1 + Math.random() * 4,
       };
       this.list.push(p);
-      this.place(p);
+      this.place(p, 0);
       return p;
     };
 
@@ -116,22 +88,26 @@ export class Townsfolk {
             p.pos.x += (dx / d) * step;
             p.pos.z += (dz / d) * step;
             p.moving = true;
-            p.facing = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? "right" : "left") : dz > 0 ? "down" : "up";
+            p.want = Math.atan2(dx, dz);
           }
         }
         const h = this.map.heightAt(p.pos.x, p.pos.z);
         if (Number.isFinite(h)) p.pos.y += (h - p.pos.y) * Math.min(1, dt * 12);
       }
-      p.anim += dt * (p.moving ? 7 : 1.4);
-      this.place(p);
+      this.place(p, dt);
     }
   }
 
-  place(p) {
-    const col = p.moving ? Math.floor(p.anim) % 4 : 4 + (Math.floor(p.anim) % 2);
-    p.tex.offset.set(col / NPC_COLS, 1 - (NPC_ROW[p.facing] + 1) / NPC_ROWS);
-    const snap = (v) => Math.round(v * PX) / PX;
-    p.mesh.position.set(snap(p.pos.x), snap(p.pos.y), snap(p.pos.z));
-    p.shadow.position.set(p.pos.x, p.pos.y + 0.02, p.pos.z + 0.05);
+  place(p, dt) {
+    let d = p.want - p.heading;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    p.heading += dt > 0 ? d * Math.min(1, dt * 8) : d;
+    p.speed += ((p.moving ? 0.8 : 0) - p.speed) * Math.min(1, dt * 8);
+    p.walk += dt * (p.moving ? 8 : 0);
+    p.t += dt;
+    animatePerson(p.model, { t: p.t, walk: p.walk, speed: p.speed, attack: -1 });
+    p.mesh.position.copy(p.pos);
+    p.mesh.rotation.y = p.heading;
+    p.shadow.position.set(p.pos.x, p.pos.y + 0.03, p.pos.z);
   }
 }
