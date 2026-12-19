@@ -1,6 +1,7 @@
-// The plant and stone kit, modelled in Blender (tools/blender/kit.py) and loaded from public/models:
-// kit.glb holds one mesh per model, named "<kind>.<variant>", and foliage.png is the shared atlas of
-// rendered leaf clusters, needle sprays, grass and bark that every card and trunk samples.
+// The kit made in Blender (tools/blender), loaded from public/models: kit.glb holds one mesh per plant or
+// stone model, named "<kind>.<variant>"; foliage.png is the shared atlas of rendered leaf clusters, needle
+// sprays, grass and bark that every card and trunk samples; ground.jpg holds a seamless rendered patch of
+// ground for every tile type.
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -15,13 +16,39 @@ const KINDS = {
   brush_green: [0.1, true], brush_dry: [0.1, true], brush_frost: [0.08, true], brush_ash: [0.08, true], brush_red: [0.1, true],
 };
 
+/** The ground atlas (4 x 4 cells, one per tile type) as a 16-layer texture array that repeats cleanly. */
+async function loadGround(url) {
+  const img = await new THREE.ImageLoader().loadAsync(url);
+  const cell = img.width / 4;
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = cell;
+  const ctx = cv.getContext("2d", { willReadFrequently: true });
+  const data = new Uint8Array(cell * cell * 4 * 16);
+  for (let t = 0; t < 16; t++) {
+    ctx.drawImage(img, (t % 4) * cell, Math.floor(t / 4) * cell, cell, cell, 0, 0, cell, cell);
+    data.set(ctx.getImageData(0, 0, cell, cell).data, t * cell * cell * 4);
+  }
+  const tex = new THREE.DataArrayTexture(data, cell, cell, 16);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /**
- * Load the kit. Resolves to { atlas, kinds: { kind: [{ name, geo, sway, shadow }, ...variants] } }.
+ * Load the kit. Resolves to { atlas, ground, kinds: { kind: [{ name, geo, sway, shadow }, ...variants] } }:
+ * the foliage atlas, the ground texture array (one layer per tile type, tools/blender/ground.py) and the
+ * models.
  */
 export async function loadKit(base = "models/") {
-  const [gltf, atlas] = await Promise.all([
+  const [gltf, atlas, ground] = await Promise.all([
     new GLTFLoader().loadAsync(base + "kit.glb"),
     new THREE.TextureLoader().loadAsync(base + "foliage.png"),
+    loadGround(base + "ground.jpg"),
   ]);
   // glTF UVs run top-down: don't flip the atlas
   atlas.flipY = false;
@@ -30,8 +57,13 @@ export async function loadKit(base = "models/") {
   atlas.needsUpdate = true;
 
   const kinds = {};
+  const cliffs = [];
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
+    if (o.name.startsWith("cliff")) {
+      cliffs.push({ name: o.name, geo: o.geometry });
+      return;
+    }
     // node names lose their dot on loading ("oak.0" becomes "oak0"): the kind is the name less its number
     const kind = o.name.replace(/\.?\d+$/, "");
     const conf = KINDS[kind];
@@ -41,5 +73,5 @@ export async function loadKit(base = "models/") {
     (kinds[kind] ??= []).push({ name: o.name, geo, sway: conf[0], shadow: conf[1] });
   });
   for (const k of Object.keys(KINDS)) if (!kinds[k]) console.warn("kit: missing", k);
-  return { atlas, kinds };
+  return { atlas, ground, kinds, cliffs };
 }

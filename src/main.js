@@ -69,12 +69,12 @@ window.addEventListener("pointerdown", unlockSound);
 const gates = new Gates(scene);
 gates.add(castle.gate.x, castle.gate.y, castle.gate.door, castle.gate.scale, "mars");
 for (const f of forts.list) gates.add(f.gate.x, f.gate.y, f.gate.door, f.gate.scale, f.house.id);
-const atlas = null; // the terrain is painted in its shader
+ // the terrain is painted in its shader
 const water = buildWater(map);
 scene.add(water);
 const kit = await loadKit();
 const flora = buildFlora(map, scene, kit, ZOOM);
-const chunks = new ChunkStreamer(map, atlas, scene, flora, ZOOM);
+const chunks = new ChunkStreamer(map, kit.ground, scene, flora, ZOOM, kit.cliffs);
 
 // --- pixelfx: braziers on the two great towers, torches at the gate, a campfire in the court,
 //     birds over the castle, butterflies in the woods, and the fires of every rival stronghold

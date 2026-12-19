@@ -2,8 +2,8 @@
 // down. Edges follow the map's natural contours (map.surfaceSrc), drawn with marching squares on a fine
 // grid inside each tile, so cliffs and shores wander instead of following tile squares. Plus the water.
 //
-// Nothing here uses a texture image: the ground and rock are painted in the shader from the tile data,
-// at full screen resolution, so the look stays soft and painterly however close the camera is.
+// The ground is textured with patches rendered in Blender (tools/blender/ground.py), one per tile type,
+// blended across tile edges in the shader; cliff faces are painted in the shader as stacked boulders.
 
 import * as THREE from "three";
 import { T } from "./heightmap.js";
@@ -40,6 +40,8 @@ const ROCK = {
   [T.SAND]: ["#7a6248", "#a68a68", "#ccb290"],
 };
 const col3 = (h) => new THREE.Color(h);
+/** The cliff stone colour for a ground type (its mid tone). */
+export const rockTint = (t) => col3((ROCK[t] ?? ROCK_DEFAULT)[1]);
 
 /**
  * Material shared by every terrain chunk. Ground tops look up the tile type under each fragment and blend
@@ -48,7 +50,7 @@ const col3 = (h) => new THREE.Color(h);
  * are stacked boulders (a cell pattern with lit tops and dark joints) with the ground spilling over the
  * lip. Flagstones and crop fields keep crisp edges.
  */
-export function terrainMaterial(atlas, map) {
+export function terrainMaterial(ground, map) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: false });
   // tile data: R = ground type, G = height in quarter units, B = biome
   const { W, H } = map;
@@ -70,6 +72,7 @@ export function terrainMaterial(atlas, map) {
     r0.push(col3(r[0])); r1.push(col3(r[1])); r2.push(col3(r[2]));
   }
   const uniforms = {
+    tGround: { value: ground },
     tTiles: { value: tiles },
     mapSize: { value: new THREE.Vector2(W, H) },
     g0: { value: g0 }, g1: { value: g1 }, g2: { value: g2 }, g3: { value: g3 },
@@ -87,7 +90,9 @@ export function terrainMaterial(atlas, map) {
         varying vec3 vInfo; // walls: ground type, depth below the cliff top, shade
         varying vec3 vWp, vNrm;
         uniform sampler2D tTiles;
+        uniform highp sampler2DArray tGround;
         uniform vec2 mapSize;
+        vec2 gdx, gdy; // texture derivatives, taken once outside the branches
         uniform vec3 g0[16], g1[16], g2[16], g3[16], r0[16], r1[16], r2[16];
         float th(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         vec2 th2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
@@ -114,38 +119,29 @@ export function terrainMaterial(atlas, map) {
             }
           return vec3(sqrt(d1), sqrt(d2), th(id));
         }
-        // a ground type painted at world point p (xz)
+        // a ground type at world point p (xz): its Blender-rendered patch (2 units across), sampled twice at
+        // different turns and offsets and mixed through broad noise so the repeat doesn't show, then
+        // tinted by broad patches of light and shade
         vec3 paint(int t, vec2 p, float big, float mid, float fine) {
-          // broad patches, then a mid-scale mottle, then short brush strokes, then flecks of light and dark
-          vec2 sp = mat2(0.8, -0.6, 0.6, 0.8) * p;
-          float strokes = vnoise(sp * vec2(9.0, 3.2)) * 0.6 + vnoise(sp * vec2(3.1, 15.0) + 4.0) * 0.4;
-          vec3 c = mix(g0[t], g1[t], 0.3 + 0.6 * smoothstep(0.15, 0.85, big));
-          c = mix(c, g2[t], smoothstep(0.5, 0.9, mid) * 0.65);
-          c *= 0.86 + strokes * 0.26;
-          c = mix(c, g3[t], step(0.94, fine) * 0.5);
-          c = mix(c, g0[t] * 0.85, step(fine, 0.05) * 0.4);
-          if (t == 6) {
-            // flagstones: irregular slabs with dark joints
-            vec3 s = cells(p * 1.7);
-            c *= 0.82 + s.z * 0.3;
-            c = mix(c * 0.45, c, smoothstep(0.02, 0.09, s.y - s.x));
-          } else if (t == 15) {
-            // crop rows running north-south
-            float row = abs(fract(p.x * 2.0) - 0.5);
-            c = mix(g0[t] * 0.8, c, smoothstep(0.12, 0.22, row));
-          } else if (t == 7) {
-            // packed path: a few pebbles
-            vec3 s = cells(p * 6.0);
-            c = mix(c, g3[t], smoothstep(0.18, 0.1, s.x) * step(0.8, s.z) * 0.6);
-          }
-          return c;
+          float L = float(t);
+          vec2 u = p * 0.5;
+          vec3 a = textureGrad(tGround, vec3(u, L), gdx, gdy).rgb;
+          vec2 u2 = mat2(0.0, 1.0, -1.0, 0.0) * u + vec2(0.37, 0.61);
+          vec3 b = textureGrad(tGround, vec3(u2, L), mat2(0.0, 1.0, -1.0, 0.0) * gdx, mat2(0.0, 1.0, -1.0, 0.0) * gdy).rgb;
+          // rows (crop fields, roads, flagstone courses) must keep their direction: no turned copy
+          vec3 c = (t == 15 || t == 7 || t == 6) ? a : mix(a, b, smoothstep(0.35, 0.65, mid));
+          return c * (0.86 + 0.28 * big);
         }`,
       )
       .replace(
         "#include <map_fragment>",
         `
         vec2 p = vWp.xz;
-        float big = fbm(p * 0.35), mid = fbm(p * 1.6 + 11.0), fine = th(floor(p * 22.0));
+        gdx = dFdx(p * 0.5); gdy = dFdy(p * 0.5);
+        // derivatives for the cliff lip's texture too, taken here where every pixel of the quad runs them
+        vec2 lipUv = vec2(vWp.x + vWp.z, vWp.y * 2.0) * 0.5;
+        vec2 ldx = dFdx(lipUv), ldy = dFdy(lipUv);
+        float big = fbm(p * 0.35), mid = fbm(p * 0.9 + 11.0), fine = th(floor(p * 22.0));
         if (vNrm.y > 0.9) {
           // ---- ground: the tile under this point (or the neighbour at this height, near a natural edge)
           vec2 own = floor(p);
@@ -195,7 +191,8 @@ export function terrainMaterial(atlas, map) {
           // the lip: ground colour hanging over the top edge in a ragged band
           float lipEdge = 0.1 + vnoise(vec2(along * 3.0, 0.0)) * 0.14;
           float depth = vInfo.y;
-          vec3 gc = paint(tm, p + vec2(0.0, vWp.y), big, mid, fine) * 0.85;
+          gdx = ldx; gdy = ldy;
+          vec3 gc = paint(tm, vec2(along, vWp.y * 2.0), big, mid, fine) * 0.85;
           vec3 col = depth < lipEdge ? gc : rc;
           col *= mix(1.0, 0.75, smoothstep(lipEdge, lipEdge + 0.05, depth) * smoothstep(lipEdge + 0.25, lipEdge, depth)); // lip shadow
           diffuseColor.rgb *= col * vInfo.z;
@@ -340,8 +337,10 @@ export function* buildTerrainChunkSteps(map, atlas, mat, ci, cj) {
   // world position; it needs the ground type above, how far below the cliff's top edge each corner is
   // (the ground spills over the lip only where this wall starts at a ledge), and a shade that darkens
   // toward the foot of tall cliffs.
+  const walls = []; // every wall segment, for the cliff stones: ax, az, bx, bz, nx, nz, top, bot, type
   function wall(A, B, n, top, bot, lip, k, lowest, highest) {
     const t = type[k];
+    walls.push(A[0], A[1], B[0], B[1], n[0], n[2], top, bot, t);
     const lipTop = lip ? top : top + 1;
     const shade = (y) => 0.72 + 0.28 * Math.min(1, (y - lowest) / Math.max(1, highest - lowest));
     const fb = [t, lipTop - bot, shade(bot)], ft = [t, lipTop - top, shade(top)];
@@ -409,6 +408,7 @@ export function* buildTerrainChunkSteps(map, atlas, mat, ci, cj) {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.castShadow = true;
+  mesh.userData.walls = new Float32Array(walls);
   return mesh;
 }
 

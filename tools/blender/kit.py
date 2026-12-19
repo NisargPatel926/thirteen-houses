@@ -427,6 +427,51 @@ def boulder(name, seed, coll, mat, cols, snow=False, n=None):
     return B.finish(name, mat, coll)
 
 
+def cliff(name, seed, coll, mat):
+    """A cliff-wall module: a stack of chunky stones 1 unit wide and 1 tall, bulging out of the wall plane.
+
+    The wall plane is Blender's XZ plane (y = 0) and the stones stand out toward -y, which becomes +z in the
+    game: the game turns each module to face out of the cliff and stretches it to the cliff's height. The
+    tops are cut flat just under 1, so the grass lip of the ground above hangs over them. Grey vertex
+    colours (light on the stones' faces, dark in the joints and at the foot); the game tints them per region.
+    """
+    rng = random.Random(seed)
+    B = Builder()
+    u = (sum(atlas.uv_rect("solid")[0::2]) / 2, sum(atlas.uv_rect("solid")[1::2]) / 2)
+    stones = []
+    for x in (-0.3, 0.12, 0.5):
+        stones.append((x + rng.uniform(-0.08, 0.08), rng.uniform(0.18, 0.28), rng.uniform(0.27, 0.36)))
+    for x in (-0.42, -0.08, 0.3):
+        stones.append((x + rng.uniform(-0.08, 0.08), rng.uniform(0.62, 0.74), rng.uniform(0.22, 0.3)))
+    for (cx, cz, r) in stones:
+        tmp = bmesh.new()
+        depth = rng.uniform(0.5, 0.75)
+        for _ in range(14):
+            d = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))).normalized()
+            tmp.verts.new(Vector((cx + d.x * r * rng.uniform(1.0, 1.25), -abs(d.y) * r * depth - 0.02, cz + d.z * r * 0.9)))
+        # back points on the wall plane, so the stone sits flush against the cliff
+        for k in range(6):
+            a = k / 6 * math.tau
+            tmp.verts.new(Vector((cx + math.cos(a) * r * 0.9, 0.04, cz + math.sin(a) * r * 0.8)))
+        bmesh.ops.convex_hull(tmp, input=tmp.verts)
+        for v in tmp.verts:
+            v.co.z = max(-0.04, min(0.97, v.co.z))
+        tmp.normal_update()
+        for f in tmp.faces:
+            if f.normal.y > 0.6:
+                continue  # the back, against the cliff, is never seen
+            pts = [v.co.copy() for v in f.verts]
+            nors = [(f.normal * 0.65 + v.normal * 0.35).normalized() for v in f.verts]
+            cs = []
+            for p, nn in zip(pts, nors):
+                k = 0.62 + 0.25 * max(0.0, nn.z) + 0.13 * max(0.0, -nn.y) + 0.08 * noise.noise(p * 6 + Vector((seed, 0, 0)))
+                k *= 0.6 + 0.4 * min(1.0, (p.z + 0.04) / 0.3)  # darker at the foot
+                cs.append((k, k, k))
+            B.face(pts, [u] * len(pts), cs, nors)
+        tmp.free()
+    return B.finish(name, mat, coll)
+
+
 # ---- grass -------------------------------------------------------------------------------------------
 
 def grass(B, rng, cell, n, w, h, spread=0.12):
@@ -504,6 +549,8 @@ def build_all(coll, mat):
         objs.append(boulder(f"rock.{v}", 200 + v, coll, mat, ["#5a5048", "#7c6e62", "#a09080", "#c0b098", "#d8ccb4"]))
         objs.append(boulder(f"rockPale.{v}", 210 + v, coll, mat, ["#5e6474", "#7e8696", "#a0a8b6", "#c4cad4", "#e6eaf0"], snow=True))
         objs.append(boulder(f"rockDark.{v}", 220 + v, coll, mat, ["#18161c", "#26232a", "#36323a", "#4a444e", "#605a64"]))
+    for v in range(4):
+        objs.append(cliff(f"cliff.{v}", 400 + v, coll, mat))
     for v in range(2):
         objs.append(grass_model(f"tuft.{v}", "grass", 300 + v, coll, mat, 3, 0.42, 0.36))
         objs.append(grass_model(f"tuftDry.{v}", "grassDry", 310 + v, coll, mat, 3, 0.42, 0.36))
