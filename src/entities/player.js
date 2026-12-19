@@ -1,11 +1,12 @@
 // Kael: arrow keys to walk, Space to sprint (drains stamina), Z to jump (up ledges too high to step onto),
-// tile collision with step-up limits, a facing-aware walk cycle, a soft blob shadow plus a real cast shadow,
-// and dust kicked up when sprinting. Footsteps, jumps and landings are queued in `events` for the sound.
+// tile collision with step-up limits, a rigged 3D model that turns smoothly toward where it walks, a soft
+// contact shadow plus a real cast shadow, and dust kicked up when sprinting. Footsteps, jumps and landings
+// are queued in `events` for the sound. The old sprite sheet is kept only for the HUD portrait.
 
 import * as THREE from "three";
-import { buildHeroSheet, CELL_W, CELL_H, COLS, ROWS, ROW } from "./heroSprite.js";
-import { Pix, pixelTexture } from "../world/textures.js";
-import { PLAYER, PX } from "../config.js";
+import { buildHeroSheet } from "./heroSprite.js";
+import { buildPerson, animatePerson } from "./models.js";
+import { PLAYER } from "../config.js";
 import { T } from "../world/heightmap.js";
 
 const STEP = 0.55; // highest ledge you can walk up or down
@@ -22,22 +23,23 @@ const SURFACE = {
 };
 const RADIUS = 0.28;
 
-function dustTexture() {
-  // 4 frames of a little puff, 10x8 each
-  const p = new Pix(40, 8);
-  const C = ["#8a7060", "#b09a84", "#d4c2a8"];
-  for (let f = 0; f < 4; f++) {
-    const r = 1.5 + f * 0.9;
-    for (let y = 0; y < 8; y++)
-      for (let x = 0; x < 10; x++) {
-        const d = Math.hypot(x - 4.5, (y - 4.5) * 1.3);
-        if (d > r) continue;
-        if (f === 3 && (x + y) % 2) continue;
-        p.set(f * 10 + x, y, C[d < r * 0.5 && f < 2 ? 2 : d < r * 0.8 ? 1 : 0]);
-      }
-  }
-  return pixelTexture(p.flush());
+/** A soft round blob, for contact shadows. */
+export function softShadowTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d");
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, "rgba(30,18,14,0.55)");
+  r.addColorStop(0.55, "rgba(30,18,14,0.3)");
+  r.addColorStop(1, "rgba(30,18,14,0)");
+  g.fillStyle = r;
+  g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
+
+const FACE = { down: 0, right: Math.PI / 2, up: Math.PI, left: -Math.PI / 2 };
 
 export class Player {
   constructor(scene, map, pitch, spawn) {
@@ -66,51 +68,35 @@ export class Player {
     this.jumpHeld = false;
     this.events = []; // { type: "step" | "jump" | "land", surface, hard } // in battle: { row, col, dx (screen px), dz (tiles), tilt } set by the fight
 
-    const sheet = buildHeroSheet();
-    this.sheetCanvas = sheet.canvas;
-    this.tex = sheet.tex;
-    this.tex.repeat.set(1 / COLS, 1 / ROWS);
-    const w = CELL_W / PX, h = CELL_H / PX;
-    const geo = new THREE.PlaneGeometry(w, h);
-    geo.translate(0, h / 2 - 1 / PX, 0);
-    const mat = new THREE.MeshLambertMaterial({ map: this.tex, alphaTest: 0.5, side: THREE.DoubleSide });
-    this.sprite = new THREE.Mesh(geo, mat);
-    this.sprite.rotation.x = -pitch;
-    this.sprite.castShadow = true;
-    this.sprite.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: this.tex, alphaTest: 0.5 });
-    this.sprite.renderOrder = 3;
-    scene.add(this.sprite);
+    // the sprite sheet still paints the HUD and battle portraits
+    this.sheetCanvas = buildHeroSheet().canvas;
 
-    // blob shadow under the feet
-    const sp = new Pix(16, 8);
-    for (let y = 0; y < 8; y++)
-      for (let x = 0; x < 16; x++) {
-        const d = Math.hypot((x - 7.5) / 7.5, (y - 3.5) / 3.5);
-        if (d < 1) sp.set(x, y, [20, 10, 12, d < 0.6 ? 150 : 90]);
-      }
+    this.model = buildPerson({ kind: "kael", primary: "#b8262c", dark: "#5c1014", skin: 0, seed: 7 });
+    this.model.root.scale.setScalar(1.05);
+    scene.add(this.model.root);
+    this.heading = Math.PI; // eased facing angle (0 = toward the camera)
+    this.walkPhase = 0;
+    this.speedNow = 0;
+    this.attackNow = -1;
+    this.flashing = false;
+
+    // a soft contact shadow under the feet (the real one is cast by the sun)
     this.shadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.0, 0.5),
-      new THREE.MeshBasicMaterial({ map: pixelTexture(sp.flush()), transparent: true, depthWrite: false }),
+      new THREE.PlaneGeometry(0.9, 0.9),
+      new THREE.MeshBasicMaterial({ map: softShadowTexture(), transparent: true, depthWrite: false }),
     );
     this.shadow.rotation.x = -Math.PI / 2;
     this.shadow.renderOrder = 2;
     scene.add(this.shadow);
 
-    // dust pool
-    this.dustTex = dustTexture();
+    // dust: little low-poly puffs that swell and fade
+    const puff = new THREE.IcosahedronGeometry(0.09, 0);
     this.dust = [];
     for (let k = 0; k < 14; k++) {
-      const t = this.dustTex.clone();
-      t.repeat.set(1 / 4, 1);
-      t.needsUpdate = true;
-      const m = new THREE.Mesh(
-        new THREE.PlaneGeometry(10 / PX, 8 / PX),
-        new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, alphaTest: 0.1 }),
-      );
-      m.rotation.x = -pitch;
+      const m = new THREE.Mesh(puff, new THREE.MeshLambertMaterial({ color: "#c8b498", transparent: true, depthWrite: false }));
       m.visible = false;
       scene.add(m);
-      this.dust.push({ m, t, life: 0 });
+      this.dust.push({ m, life: 0 });
     }
     this.place();
   }
@@ -234,12 +220,13 @@ export class Player {
     for (const d of this.dust) {
       if (d.life <= 0) continue;
       d.life -= dt;
-      const age = 1 - d.life / 0.42;
-      d.t.offset.x = Math.min(3, Math.floor(age * 4)) / 4;
-      d.m.position.y += dt * 0.5;
+      const age = 1 - d.life / 0.5;
+      d.m.scale.setScalar(0.6 + age * 1.8);
+      d.m.material.opacity = 0.7 * (1 - age);
+      d.m.position.y += dt * 0.35;
       if (d.life <= 0) d.m.visible = false;
     }
-    this.place();
+    this.place(dt);
   }
 
   /** Battle stats, for saving across reloads. */
@@ -254,26 +241,68 @@ export class Player {
   spawnDust() {
     const d = this.dust.find((d) => d.life <= 0);
     if (!d) return;
-    d.life = 0.42;
+    d.life = 0.5;
     d.m.visible = true;
-    d.m.position.set(this.pos.x + (Math.random() - 0.5) * 0.3, this.pos.y + 0.02, this.pos.z + 0.05);
+    d.m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+    d.m.position.set(this.pos.x + (Math.random() - 0.5) * 0.3, this.pos.y + 0.08, this.pos.z + (Math.random() - 0.5) * 0.2);
   }
 
-  place() {
+  /** Light the whole model up for a hit (battle). */
+  flash(on) {
+    if (on === this.flashing) return;
+    this.flashing = on;
+    this.model.mat.emissive.setScalar(on ? 0.9 : 0);
+  }
+
+  /**
+   * Put the model where Kael is and pose it. In a fight `pose` is set by the battle:
+   * { face: "left" | "right", running, swing (-1, or 0..3 through a strike), hurt (0..1), fall (0..1),
+   *   dx, dz (world offsets from where Kael stood) }.
+   */
+  place(dt = 0) {
     const pose = this.pose;
-    const row = pose ? pose.row : ROW[this.facing];
-    const col = pose ? pose.col : this.air ? 1 : this.moving ? Math.floor(this.anim) % 4 : 4 + (Math.floor(this.anim) % 2);
-    this.tex.offset.set(col / COLS, 1 - (row + 1) / ROWS);
-    // snap to the pixel grid so the sprite never shimmers between texels
-    const snap = (v) => Math.round(v * PX) / PX;
-    const x = this.pos.x + (pose ? Math.round(pose.dx) / PX : 0), z = this.pos.z + (pose?.dz ?? 0);
+    const M = this.model;
+    const x = this.pos.x + (pose?.dx ?? 0), z = this.pos.z + (pose?.dz ?? 0);
     // stepping about in a fight: stand on whatever ground is there
     const y = pose ? this.groundAt(x, z) ?? this.pos.y : this.pos.y;
-    this.sprite.position.set(snap(x), snap(y), snap(z));
-    this.sprite.rotation.z = pose?.tilt ?? 0;
+    M.root.position.set(x, y, z);
+
+    // turn smoothly toward the facing direction (the short way round)
+    const want = FACE[pose ? pose.face : this.facing] ?? 0;
+    let d = want - this.heading;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    this.heading += dt > 0 ? d * Math.min(1, dt * 14) : d;
+    M.root.rotation.y = this.heading;
+
+    // walk cycle: phase advances with distance covered, so the feet don't skate
+    const moving = pose ? pose.running : this.moving && this.stepped > 0;
+    const target = moving ? (pose || this.sprinting ? 1.5 : 1) : 0;
+    this.speedNow += (target - this.speedNow) * Math.min(1, dt * 10);
+    this.walkPhase += dt * (moving ? (pose || this.sprinting ? 15 : 10) : 0);
+
+    // a strike: the battle steps through wind-up, cut and follow-through; ease along between them
+    const swingAt = [0.3, 0.5, 0.62, 0.8];
+    if (pose && pose.swing >= 0) {
+      const goal = swingAt[pose.swing] ?? 0.8;
+      this.attackNow = this.attackNow < 0 ? 0 : this.attackNow + (goal - this.attackNow) * Math.min(1, dt * 18);
+    } else if (this.attackNow >= 0) {
+      this.attackNow += dt * 3;
+      if (this.attackNow >= 1) this.attackNow = -1;
+    }
+
+    animatePerson(M, {
+      t: (this.clock = (this.clock ?? 0) + dt),
+      walk: this.walkPhase,
+      speed: this.speedNow,
+      air: !pose && this.air,
+      attack: this.attackNow,
+      hurt: pose?.hurt ?? 0,
+      fall: pose?.fall ?? 0,
+    });
+
     // the shadow stays on the ground and shrinks as Kael rises
     const gy = pose ? y : this.groundY ?? y;
-    this.shadow.position.set(x, gy + 0.02, z + 0.05);
+    this.shadow.position.set(x, gy + 0.03, z);
     const lift = Math.max(0, y - gy);
     this.shadow.scale.setScalar(Math.max(0.45, 1 - lift * 0.35));
   }

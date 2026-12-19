@@ -10,7 +10,8 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { HOUSES, PX, WORLD_W, WORLD_H } from "../config.js";
 import { flatten, markSolid, clearSolid, T, B } from "./heightmap.js";
-import { STONES, stoneWallTexture, stoneTopTexture, roofTexture, woodTexture, gateTexture } from "./textures.js";
+import { STONES } from "./textures.js";
+import { buildMaterial } from "./buildMats.js";
 import { box, cylinder, disc, crenels, ringCrenels, bannerTexture } from "./castle.js";
 
 const ROOFS = {
@@ -111,7 +112,7 @@ function prism(x0, x1, z0, z1, y, rh, axis = "x", over = 0.35) {
 
 class Kit {
   constructor() {
-    this.p = { wall: [], top: [], roof: [], wood: [], dark: [], accent: [], hedge: [], gate: [] };
+    this.p = { wall: [], top: [], roof: [], wood: [], logs: [], dark: [], accent: [], hedge: [] };
   }
   add(kind, ...gs) {
     for (const g of gs.flat()) {
@@ -125,7 +126,7 @@ class Kit {
     for (const [k, list] of Object.entries(this.p)) {
       if (!list.length) continue;
       const m = new THREE.Mesh(mergeGeometries(list), mats[k]);
-      m.castShadow = k !== "gate";
+      m.castShadow = true;
       m.receiveShadow = true;
       group.add(m);
     }
@@ -136,11 +137,11 @@ class Kit {
 const SHARED = {};
 function shared() {
   if (SHARED.wood) return SHARED;
-  SHARED.wood = new THREE.MeshLambertMaterial({ map: woodTexture(), color: "#7a6a62" });
+  SHARED.wood = buildMaterial("wood");
+  SHARED.logs = buildMaterial("logs");
   SHARED.dark = new THREE.MeshLambertMaterial({ color: "#140c12" });
   SHARED.accent = new THREE.MeshLambertMaterial({ color: "#d8a838", emissive: "#3a2408" });
-  SHARED.hedge = new THREE.MeshLambertMaterial({ map: roofTexture(ROOFS.hedge) });
-  SHARED.gate = new THREE.MeshLambertMaterial({ map: gateTexture() });
+  SHARED.hedge = buildMaterial("hedge");
   return SHARED;
 }
 
@@ -165,8 +166,8 @@ function curtain(c, X0, Z0, X1, Z1, H, gateHalf = 1.5, { crenel = true, palisade
         const t = (k + 0.5) / n;
         const x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t;
         const hh = H - 0.3 + ((k * 7) % 3) * 0.15;
-        kit.add("wood", cylinder(0.27, hh, x, y, z, 6, 1));
-        kit.add("wood", cone(0.27, 0.5, x, y + hh, z, 6));
+        kit.add("logs", cylinder(0.27, hh, x, y, z, 8, 1));
+        kit.add("logs", cone(0.27, 0.5, x, y + hh, z, 8));
       }
     }
   } else {
@@ -637,10 +638,10 @@ export function buildFortresses(map, scene) {
     const tops = DESIGNS[h.id](c);
     const look = LOOK[h.id];
     const mats = {
-      wall: new THREE.MeshLambertMaterial({ map: stoneWallTexture(STONES[look.stone]) }),
-      top: new THREE.MeshLambertMaterial({ map: stoneTopTexture(STONES[look.stone]) }),
-      roof: new THREE.MeshLambertMaterial({ map: roofTexture(ROOFS[look.roof]) }),
-      wood: S.wood, dark: S.dark, accent: S.accent, hedge: S.hedge, gate: S.gate,
+      wall: buildMaterial("wall", STONES[look.stone][3]),
+      top: buildMaterial("top", STONES[look.stone][4]),
+      roof: buildMaterial("roof", ROOFS[look.roof][3]),
+      wood: S.wood, logs: S.logs, dark: S.dark, accent: S.accent, hedge: S.hedge,
     };
     const g = kit.build(mats);
 
@@ -663,29 +664,53 @@ export function buildFortresses(map, scene) {
   return { group, list: out };
 }
 
-// ---- bridges: a plank deck on every bridge tile, rails where the deck meets open water ---------------
+// ---- bridges: the Blender deck, rail, post and pile pieces (tools/blender/kit.py), instanced ----------
 
-export function buildBridges(map, scene) {
-  const parts = [];
-  const deckY = 0.9;
+export function buildBridges(map, scene, kit) {
+  const deckY = 1.0; // the walking surface
   const isB = (i, j) => map.inside(i, j) && map.bridge[map.idx(i, j)];
   const openWater = (i, j) => map.inside(i, j) && map.water[map.idx(i, j)] && !map.bridge[map.idx(i, j)];
+  const put = { deck: [], rail: [], post: [], pile: [] };
+  const posts = new Set();
+  const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+  const at = (list, x, z, yaw, variant = 0) => list.push([new THREE.Matrix4().compose(new THREE.Vector3(x, deckY, z), q.setFromAxisAngle(up, yaw).clone(), one), variant]);
   for (let j = 0; j < map.H; j++)
     for (let i = 0; i < map.W; i++) {
       if (!isB(i, j)) continue;
-      parts.push(new THREE.BoxGeometry(1.02, 0.2, 1.02).translate(i + 0.5, deckY, j + 0.5));
+      const eastWest = isB(i - 1, j) || isB(i + 1, j);
+      // planks lie across the way over: a quarter turn on bridges that run east-west
+      at(put.deck, i + 0.5, j + 0.5, eastWest ? Math.PI / 2 : 0, (i * 7 + j * 3) % 3);
       for (const [di, dj] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
         if (!openWater(i + di, j + dj)) continue;
-        const ex = i + 0.5 + di * 0.45, ez = j + 0.5 + dj * 0.45;
-        const along = di === 0;
-        parts.push(new THREE.BoxGeometry(along ? 1.02 : 0.12, 0.12, along ? 0.12 : 1.02).translate(ex, deckY + 0.7, ez));
-        parts.push(new THREE.BoxGeometry(0.14, 0.7, 0.14).translate(ex, deckY + 0.35, ez));
+        const ex = i + 0.5 + di * 0.44, ez = j + 0.5 + dj * 0.44;
+        at(put.rail, ex, ez, di === 0 ? 0 : Math.PI / 2);
+        // a post at each end of the rail (shared between neighbours), a pile under every other one
+        const ends = di === 0 ? [[i, ez], [i + 1, ez]] : [[ex, j], [ex, j + 1]];
+        for (const [px, pz] of ends) {
+          const key = `${px.toFixed(2)},${pz.toFixed(2)}`;
+          if (posts.has(key)) continue;
+          posts.add(key);
+          at(put.post, px, pz, 0);
+          if ((Math.round(px) + Math.round(pz)) % 2 === 0) at(put.pile, px, pz, 0);
+        }
       }
-      if ((i + j) % 3 === 0) parts.push(new THREE.BoxGeometry(0.3, 1.2, 0.3).translate(i + 0.5, 0.2, j + 0.5));
     }
-  if (!parts.length) return null;
-  const mesh = new THREE.Mesh(mergeGeometries(parts.map((g) => g.toNonIndexed())), shared().wood);
-  mesh.castShadow = mesh.receiveShadow = true;
-  scene.add(mesh);
-  return mesh;
+  if (!put.deck.length) return null;
+  const mat = new THREE.MeshLambertMaterial({ map: kit.atlas, vertexColors: true });
+  const group = new THREE.Group();
+  for (const [kind, list] of Object.entries(put)) {
+    const geos = kit.bridge[kind];
+    if (!geos?.length || !list.length) continue;
+    geos.forEach((geo, v) => {
+      const mine = list.filter(([, variant]) => variant % geos.length === v);
+      if (!mine.length) return;
+      const im = new THREE.InstancedMesh(geo, mat, mine.length);
+      mine.forEach(([mm], k) => im.setMatrixAt(k, mm));
+      im.castShadow = im.receiveShadow = true;
+      im.computeBoundingSphere();
+      group.add(im);
+    });
+  }
+  scene.add(group);
+  return group;
 }

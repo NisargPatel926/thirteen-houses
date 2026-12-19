@@ -22,7 +22,6 @@ import * as levelUp from "pixelfx/fx/ui/level-up";
 import * as poof from "pixelfx/fx/spawn/poof";
 import * as slashWipe from "pixelfx/fx/transitions/slash-wipe";
 import { text, panel, bar, GOLD, INK } from "../ui/hud.js";
-import { CELL_W, ROW } from "../entities/heroSprite.js";
 import { BEAST_SCALE } from "./stage.js";
 import { PLAYER } from "../config.js";
 
@@ -370,7 +369,7 @@ export class Battle {
     this.active = false;
     this.stage.close();
     this.player.pose = null;
-    this.player.sprite.material.emissive.setScalar(0);
+    this.player.flash(false);
     this.player.place();
     this.onEnd?.(this.result);
   }
@@ -391,6 +390,11 @@ export class Battle {
   epos(e) {
     const W = e.world;
     const s = W ? this.stage.project(W.x, W.y, W.z, this.W, this.H) : { x: this.W * 0.3, y: this.H * 0.6 };
+    if (W?.model) {
+      // the model's size on screen
+      const ppu = this.stage.ppu(this.W, this.H);
+      return { x: s.x, y: s.y, w: W.model.length * W.scale * ppu, h: W.model.height * W.scale * ppu };
+    }
     return { x: s.x, y: s.y, w: e.art.width * BEAST_SCALE, h: e.art.height * BEAST_SCALE };
   }
   enemyX(e) {
@@ -411,6 +415,7 @@ export class Battle {
   update(dt) {
     if (!this.active) return;
     this.time += dt;
+    this.dtLast = dt;
     this.co.next(dt);
     for (const f of this.fxs) f.fx.update(dt);
     this.fxs = this.fxs.filter((f) => !f.fx.done());
@@ -432,17 +437,21 @@ export class Battle {
   /** Pose Kael's sprite and the beasts' for this moment of the fight. */
   sync() {
     const k = this.kael, t = this.time;
-    const run = Math.floor(k.anim) % 4, idle = 4 + (Math.floor(k.anim) % 2);
-    let row = ROW.left, col = idle;
-    if (k.fall > 0) { row = ROW.hurtLeft; col = k.fall > 0.4 ? 1 : 0; }
-    else if (k.hurt > 0) { row = ROW.hurtLeft; col = k.hurt > 0.15 ? 0 : 1; }
-    else if (k.swing >= 0) { row = ROW.attackLeft; col = k.swing; }
-    else if (k.running) { row = k.away ? ROW.right : ROW.left; col = run; }
-    const jx = k.shake > 0 ? Math.round(Math.sin(t * 90) * 2) : 0;
-    this.player.pose = { row, col, dx: k.offX + jx, dz: k.offZ, tilt: 0 };
-    this.player.sprite.material.emissive.setScalar(k.flash > 0 ? 1.4 : 0);
-    this.player.place();
-    this.stage.sync(t);
+    // offsets are kept in screen pixels: turn them into world units at the stage
+    const ppu = this.stage.ppu(this.W, this.H);
+    const jx = k.shake > 0 ? Math.sin(t * 90) * 2 : 0;
+    this.player.pose = {
+      face: k.running && k.away ? "right" : "left",
+      running: k.running && !(k.fall > 0),
+      swing: k.fall > 0 || k.hurt > 0 ? -1 : k.swing,
+      hurt: k.fall > 0 ? 0 : Math.min(1, k.hurt / 0.45),
+      fall: k.fall,
+      dx: (k.offX + jx) / ppu,
+      dz: k.offZ,
+    };
+    this.player.flash(k.flash > 0);
+    this.player.place(this.dtLast ?? 0.016);
+    this.stage.sync(t, this.dtLast ?? 0.016, ppu);
   }
 
   draw(ctx, W, H) {

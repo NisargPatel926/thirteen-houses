@@ -1,6 +1,6 @@
-// The wild beasts of the valley: stats, where they live, and which battle sprite each one wears. The
-// sprites are painted in code, side-on and facing right toward Kael, one module per beast in ./art/
-// (shared tools in ./art/paint.js); recoloured kinds reuse a sprite with a new six-colour ramp.
+// The wild beasts of the valley: stats, where they live, and the 3D model each one wears in a fight (see
+// entities/models.js: a body shape and a six-colour ramp; recoloured kinds share a shape). The painted
+// side-on sprites in ./art/ are kept for the small portraits in the turn-order bar.
 
 import { B } from "../world/heightmap.js";
 import { draw as boar } from "./art/boar.js";
@@ -28,17 +28,17 @@ const R = {
 
 /** Each kind: stats at level 1, guard (break shield) points, XP, its art and where it lives. */
 export const BEASTS = {
-  boar: { name: "BOAR", hp: 30, atk: 8, def: 3, spd: 5, guard: 2, xp: 10, art: () => boar(R.boar), verb: "GORES" },
-  ashhog: { name: "CINDERHOG", hp: 36, atk: 10, def: 4, spd: 5, guard: 3, xp: 15, art: () => boar(R.ashhog), verb: "GORES" },
-  wolf: { name: "WOLF", hp: 24, atk: 8, def: 2, spd: 9, guard: 2, xp: 12, art: () => wolf(R.wolf), verb: "BITES" },
-  frostwolf: { name: "FROST WOLF", hp: 30, atk: 10, def: 3, spd: 10, guard: 2, xp: 16, art: () => wolf(R.frostwolf), verb: "BITES" },
-  lynx: { name: "LYNX", hp: 22, atk: 10, def: 2, spd: 12, guard: 1, xp: 14, art: () => lynx(R.lynx), verb: "CLAWS" },
-  sandlynx: { name: "DUNE LYNX", hp: 26, atk: 11, def: 2, spd: 12, guard: 2, xp: 17, art: () => lynx(R.sandlynx, "#5e2a14"), verb: "CLAWS" },
-  bear: { name: "BEAR", hp: 60, atk: 13, def: 5, spd: 3, guard: 4, xp: 30, art: () => bear(R.bear), verb: "MAULS" },
-  snowbear: { name: "ICE BEAR", hp: 70, atk: 14, def: 6, spd: 3, guard: 4, xp: 36, art: () => bear(R.snowbear), verb: "MAULS" },
-  ram: { name: "CRAG RAM", hp: 32, atk: 9, def: 5, spd: 6, guard: 3, xp: 15, art: () => ram(R.wool), verb: "RAMS" },
-  scorpion: { name: "SCORPION", hp: 28, atk: 10, def: 6, spd: 7, guard: 3, xp: 18, art: () => scorpion(R.scorpion), verb: "STINGS" },
-  cinderscorp: { name: "ASH SCORPION", hp: 32, atk: 11, def: 7, spd: 7, guard: 3, xp: 22, art: () => scorpion(R.cinder), verb: "STINGS" },
+  boar: { name: "BOAR", hp: 30, atk: 8, def: 3, spd: 5, guard: 2, xp: 10, art: () => boar(R.boar), model: ["boar", R.boar], verb: "GORES" },
+  ashhog: { name: "CINDERHOG", hp: 36, atk: 10, def: 4, spd: 5, guard: 3, xp: 15, art: () => boar(R.ashhog), model: ["boar", R.ashhog, { eye: "#ff8a30" }], verb: "GORES" },
+  wolf: { name: "WOLF", hp: 24, atk: 8, def: 2, spd: 9, guard: 2, xp: 12, art: () => wolf(R.wolf), model: ["wolf", R.wolf], verb: "BITES" },
+  frostwolf: { name: "FROST WOLF", hp: 30, atk: 10, def: 3, spd: 10, guard: 2, xp: 16, art: () => wolf(R.frostwolf), model: ["wolf", R.frostwolf, { eye: "#8ad8ff" }], verb: "BITES" },
+  lynx: { name: "LYNX", hp: 22, atk: 10, def: 2, spd: 12, guard: 1, xp: 14, art: () => lynx(R.lynx), model: ["lynx", R.lynx], verb: "CLAWS" },
+  sandlynx: { name: "DUNE LYNX", hp: 26, atk: 11, def: 2, spd: 12, guard: 2, xp: 17, art: () => lynx(R.sandlynx, "#5e2a14"), model: ["lynx", R.sandlynx], verb: "CLAWS" },
+  bear: { name: "BEAR", hp: 60, atk: 13, def: 5, spd: 3, guard: 4, xp: 30, art: () => bear(R.bear), model: ["bear", R.bear], verb: "MAULS" },
+  snowbear: { name: "ICE BEAR", hp: 70, atk: 14, def: 6, spd: 3, guard: 4, xp: 36, art: () => bear(R.snowbear), model: ["bear", R.snowbear], verb: "MAULS" },
+  ram: { name: "CRAG RAM", hp: 32, atk: 9, def: 5, spd: 6, guard: 3, xp: 15, art: () => ram(R.wool), model: ["ram", R.wool], verb: "RAMS" },
+  scorpion: { name: "SCORPION", hp: 28, atk: 10, def: 6, spd: 7, guard: 3, xp: 18, art: () => scorpion(R.scorpion), model: ["scorpion", R.scorpion], verb: "STINGS" },
+  cinderscorp: { name: "ASH SCORPION", hp: 32, atk: 11, def: 7, spd: 7, guard: 3, xp: 22, art: () => scorpion(R.cinder), model: ["scorpion", R.cinder], verb: "STINGS" },
 };
 
 // who lives where: [kind, weight]
@@ -81,5 +81,6 @@ export function makeBeast(kind, level = 1) {
     guard: b.guard, maxGuard: b.guard, broken: 0,
     xp: Math.round(b.xp * s),
     art: ART[kind],
+    model: b.model,
   };
 }

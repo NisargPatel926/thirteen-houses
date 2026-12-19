@@ -3,6 +3,7 @@
 // same chunks are swapped into the instanced meshes.
 
 import { CHUNK, buildTerrainChunk, buildTerrainChunkSteps, terrainMaterial } from "./terrainMesh.js";
+import { buildCliffs } from "./cliffs.js";
 
 const FRAME_MS = 4; // building time allowed per frame while walking
 
@@ -11,13 +12,14 @@ const AHEAD = 44, BEHIND = 26, SIDE = 46;
 const KEEP = 1.5; // built chunks are kept until this many window-widths away
 
 export class ChunkStreamer {
-  constructor(map, atlas, scene, flora, reach = 1) {
+  constructor(map, ground, scene, flora, reach = 1, cliffs = null) {
+    this.cliffModules = cliffs;
     this.reach = reach;
     this.map = map;
-    this.atlas = atlas;
+    this.atlas = ground;
     this.scene = scene;
     this.flora = flora;
-    this.mat = terrainMaterial(atlas, map);
+    this.mat = terrainMaterial(ground, map);
     this.CW = Math.ceil(map.W / CHUNK);
     this.CH = Math.ceil(map.H / CHUNK);
     this.built = new Map(); // chunk index -> mesh
@@ -40,6 +42,8 @@ export class ChunkStreamer {
   }
 
   add(c, mesh) {
+    const stones = buildCliffs(mesh.userData.walls, this.cliffModules);
+    if (stones) mesh.add(stones);
     this.scene.add(mesh);
     this.built.set(c, mesh);
   }
@@ -62,11 +66,16 @@ export class ChunkStreamer {
   }
 
   /** Rebuild one chunk's mesh (after a structure reshapes the ground). */
+  dispose(m) {
+    this.scene.remove(m);
+    m.geometry.dispose();
+    m.traverse((o) => o.isInstancedMesh && o.dispose());
+  }
+
   invalidate(c) {
     const m = this.built.get(c);
     if (m) {
-      this.scene.remove(m);
-      m.geometry.dispose();
+      this.dispose(m);
       this.built.delete(c);
     }
     if (this.pending?.c === c) this.pending = null;
@@ -95,8 +104,7 @@ export class ChunkStreamer {
       const ci = c % this.CW, cj = Math.floor(c / this.CW);
       const dx = Math.abs((ci + 0.5) * CHUNK - x), dz = Math.abs((cj + 0.5) * CHUNK - z);
       if (dx > SIDE * this.reach * KEEP + CHUNK || dz > AHEAD * this.reach * KEEP + CHUNK) {
-        this.scene.remove(m);
-        m.geometry.dispose();
+        this.dispose(m);
         this.built.delete(c);
       }
     }
