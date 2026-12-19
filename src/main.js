@@ -10,6 +10,7 @@ import { ChunkStreamer } from "./world/chunks.js";
 import { Gates } from "./world/gates.js";
 import { buildFlora } from "./world/flora.js";
 import { loadKit } from "./world/kit.js";
+import { loadBuildMats } from "./world/buildMats.js";
 import { FxLayer } from "./render/fxLayer.js";
 import { Post } from "./render/post.js";
 import { Motes } from "./render/motes.js";
@@ -56,9 +57,9 @@ const SUN_OFFSET = new THREE.Vector3(-40, 52, 14);
 
 // --- world
 const map = buildHeightmap();
+await loadBuildMats();
 const castle = buildCastle(map, scene);
 const forts = buildFortresses(map, scene);
-buildBridges(map, scene);
 // sound: everything is synthesised; the browser lets it start on the first key or click
 const sound = new Sound();
 sound.setScene("field");
@@ -73,6 +74,7 @@ for (const f of forts.list) gates.add(f.gate.x, f.gate.y, f.gate.door, f.gate.sc
 const water = buildWater(map);
 scene.add(water);
 const kit = await loadKit();
+buildBridges(map, scene, kit);
 const flora = buildFlora(map, scene, kit, ZOOM);
 const chunks = new ChunkStreamer(map, kit.ground, scene, flora, ZOOM, kit.cliffs);
 

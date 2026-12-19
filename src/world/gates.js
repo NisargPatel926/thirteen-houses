@@ -3,7 +3,7 @@
 // (into the gate passage) and close again once they have gone.
 
 import * as THREE from "three";
-import { gateTextures } from "./textures.js";
+import { gateTextures } from "./buildMats.js";
 
 const OPEN_ANGLE = 1.45; // radians: nearly flat against the passage walls
 const SPEED = 1.6; // opening per second (0..1)

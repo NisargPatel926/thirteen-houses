@@ -58,8 +58,14 @@ export async function loadKit(base = "models/") {
 
   const kinds = {};
   const cliffs = [];
+  const bridge = { deck: [], rail: [], post: [], pile: [] };
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
+    const b = o.name.match(/^bridge(Deck|Rail|Post|Pile)/);
+    if (b) {
+      bridge[b[1].toLowerCase()].push(o.geometry);
+      return;
+    }
     if (o.name.startsWith("cliff")) {
       cliffs.push({ name: o.name, geo: o.geometry });
       return;
@@ -73,5 +79,5 @@ export async function loadKit(base = "models/") {
     (kinds[kind] ??= []).push({ name: o.name, geo, sway: conf[0], shadow: conf[1] });
   });
   for (const k of Object.keys(KINDS)) if (!kinds[k]) console.warn("kit: missing", k);
-  return { atlas, ground, kinds, cliffs };
+  return { atlas, ground, kinds, cliffs, bridge };
 }

@@ -4,7 +4,8 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { MESA, flatten, markSolid, clearSolid, T } from "./heightmap.js";
-import { stoneWallTexture, stoneTopTexture, roofTexture, woodTexture, Pix, pixelTexture } from "./textures.js";
+import { Pix, pixelTexture, STONES } from "./textures.js";
+import { buildMaterial } from "./buildMats.js";
 import { drawSigil } from "../ui/sigils.js";
 import { PX } from "../config.js";
 
@@ -166,12 +167,11 @@ export function buildCastle(map, scene) {
     towerTops.push({ x: t.x, y: top + t.h, z: t.z, big: t.r > 2, name: t.name });
   }
 
-  const wallTex = stoneWallTexture();
   const mats = {
-    wall: new THREE.MeshLambertMaterial({ map: wallTex }),
-    top: new THREE.MeshLambertMaterial({ map: stoneTopTexture() }),
-    roof: new THREE.MeshLambertMaterial({ map: roofTexture() }),
-    wood: new THREE.MeshLambertMaterial({ map: woodTexture(), color: "#7a6a62" }),
+    wall: buildMaterial("wall", STONES.sandstone[3]),
+    top: buildMaterial("top", STONES.sandstone[4]),
+    roof: buildMaterial("roof", "#9a2a26"),
+    wood: buildMaterial("wood"),
   };
   const group = new THREE.Group();
   for (const [list, mat] of [[walls, mats.wall], [tops, mats.top], [roofs, mats.roof], [woods, mats.wood]]) {

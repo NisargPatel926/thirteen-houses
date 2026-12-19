@@ -472,6 +472,104 @@ def cliff(name, seed, coll, mat):
     return B.finish(name, mat, coll)
 
 
+# ---- bridges -----------------------------------------------------------------------------------------
+
+def beam(B, center, size, col, seed, bevel=0.015, grain_axis=0, yaw=0.0):
+    """A bevelled timber: a box of `size` around `center` with rolled edges, its colour streaked with grain
+    along `grain_axis` and darkened toward the ends and the underside."""
+    rng = random.Random(seed)
+    u = (sum(atlas.uv_rect("solid")[0::2]) / 2, sum(atlas.uv_rect("solid")[1::2]) / 2)
+    tmp = bmesh.new()
+    bmesh.ops.create_cube(tmp, size=1.0)
+    for v in tmp.verts:
+        v.co = Vector((v.co.x * size[0], v.co.y * size[1], v.co.z * size[2]))
+    # cut it along its length so the grain has vertices to live on
+    long_edges = [e for e in tmp.edges if abs((e.verts[0].co - e.verts[1].co)[grain_axis]) > 1e-6]
+    bmesh.ops.subdivide_edges(tmp, edges=long_edges, cuts=3, use_grid_fill=False)
+    bmesh.ops.bevel(tmp, geom=[e for e in tmp.edges if e.is_boundary is False and e.calc_face_angle(0) > 1.0] , offset=bevel, segments=1, profile=0.5, affect="EDGES", clamp_overlap=True)
+    tmp.normal_update()
+    ph = rng.uniform(0, 9)
+    shade = rng.uniform(0.85, 1.1)
+    c, s_ = math.cos(yaw), math.sin(yaw)
+    C0 = Vector(center)
+    L = size[grain_axis]
+    for f in tmp.faces:
+        pts, nors, cs = [], [], []
+        for v in f.verts:
+            p = v.co
+            g = p[grain_axis] / max(L, 1e-6)
+            k = shade * (0.88 + 0.1 * math.sin(g * 23 + ph + 3 * math.sin(g * 7 + ph)))
+            k *= 0.72 + 0.28 * max(0.0, f.normal.z) + 0.12 * (1 - abs(f.normal.z))
+            k *= 1 - 0.25 * max(0.0, abs(g) * 2 - 0.8) / 0.2 if abs(g) * 2 > 0.8 else 1
+            cs.append(tuple(x * k for x in col))
+            q = Vector((p.x * c - p.y * s_, p.x * s_ + p.y * c, p.z)) + C0
+            pts.append(q)
+            n = (f.normal * 0.6 + v.normal * 0.4).normalized()
+            nors.append(Vector((n.x * c - n.y * s_, n.x * s_ + n.y * c, n.z)))
+        B.face(pts, [u] * len(pts), cs, nors)
+    tmp.free()
+
+
+WOODS = ["#7a5232", "#6e4a2c", "#86603a", "#644226", "#7e5834"]
+
+
+def bridge_deck(name, seed, coll, mat):
+    """One tile of bridge deck, 1 x 1, its top at z = 0: five planks across (along x) on two stringers.
+    Travel runs along y (the game's z); the game turns it a quarter for bridges that run east-west."""
+    rng = random.Random(seed)
+    B = Builder()
+    n = 5
+    for i in range(n):
+        y = -0.5 + (i + 0.5) / n
+        col = srgb(rng.choice(WOODS))
+        L = 1.04 + rng.uniform(-0.04, 0.03)
+        beam(B, (rng.uniform(-0.02, 0.02), y, -0.035 + rng.uniform(-0.006, 0.006)), (L, 1 / n - 0.014, 0.06), col, rng.random(), bevel=0.012, grain_axis=0, yaw=rng.uniform(-0.02, 0.02))
+    for x in (-0.36, 0.36):
+        beam(B, (x, 0, -0.13), (0.11, 1.02, 0.13), tuple(c * 0.7 for c in srgb("#5a3c22")), rng.random(), grain_axis=1)
+    return B.finish(name, mat, coll)
+
+
+def bridge_rail(name, seed, coll, mat):
+    """A rail along x, 1 long: a top rail at 0.72 and a lower one at 0.36 (posts come separately)."""
+    rng = random.Random(seed)
+    B = Builder()
+    beam(B, (0, 0, 0.72), (1.02, 0.09, 0.08), srgb(rng.choice(WOODS)), rng.random(), grain_axis=0)
+    beam(B, (0, 0, 0.38), (1.02, 0.06, 0.06), tuple(c * 0.85 for c in srgb(rng.choice(WOODS))), rng.random(), grain_axis=0)
+    return B.finish(name, mat, coll)
+
+
+def bridge_post(name, seed, coll, mat):
+    """A square post from the deck to just over the rail, with a pyramid cap."""
+    rng = random.Random(seed)
+    B = Builder()
+    col = srgb("#6a4628")
+    beam(B, (0, 0, 0.42), (0.13, 0.13, 0.86), col, rng.random(), grain_axis=2)
+    u = (sum(atlas.uv_rect("solid")[0::2]) / 2, sum(atlas.uv_rect("solid")[1::2]) / 2)
+    top, h, r = 0.85, 0.1, 0.085
+    corners = [(-r, -r), (r, -r), (r, r), (-r, r)]
+    for k in range(4):
+        a, b = corners[k], corners[(k + 1) % 4]
+        pa, pb, apex = Vector((a[0], a[1], top)), Vector((b[0], b[1], top)), Vector((0, 0, top + h))
+        n = (pb - pa).cross(apex - pa).normalized()
+        B.face([pa, pb, apex], [u] * 3, [tuple(c * 0.9 for c in col)] * 3, [n] * 3)
+    return B.finish(name, mat, coll)
+
+
+def bridge_pile(name, seed, coll, mat):
+    """A round log driven into the river bed, from z = -1.4 up to the deck's underside, bark-textured."""
+    rng = random.Random(seed)
+    B = Builder()
+    path = [Vector((rng.uniform(-0.02, 0.02), rng.uniform(-0.02, 0.02), z)) for z in (-1.4, -0.9, -0.5, -0.16)]
+    tint = srgb("#8a6a4c")
+    B.tube(path, [0.15, 0.145, 0.14, 0.14], 9, lambda p: tuple(c * (0.55 + 0.45 * min(1, (p.z + 1.4) / 1.2)) for c in tint), v_scale=0.6)
+    # the sawn top
+    u = (sum(atlas.uv_rect("solid")[0::2]) / 2, sum(atlas.uv_rect("solid")[1::2]) / 2)
+    c = path[-1]
+    ring = [c + Vector((math.cos(a / 9 * math.tau) * 0.14, math.sin(a / 9 * math.tau) * 0.14, 0)) for a in range(9)]
+    B.face(ring, [u] * 9, [srgb("#a8865a")] * 9, [UP] * 9)
+    return B.finish(name, mat, coll)
+
+
 # ---- grass -------------------------------------------------------------------------------------------
 
 def grass(B, rng, cell, n, w, h, spread=0.12):
@@ -551,6 +649,11 @@ def build_all(coll, mat):
         objs.append(boulder(f"rockDark.{v}", 220 + v, coll, mat, ["#18161c", "#26232a", "#36323a", "#4a444e", "#605a64"]))
     for v in range(4):
         objs.append(cliff(f"cliff.{v}", 400 + v, coll, mat))
+    for v in range(3):
+        objs.append(bridge_deck(f"bridgeDeck.{v}", 450 + v, coll, mat))
+    objs.append(bridge_rail("bridgeRail.0", 460, coll, mat))
+    objs.append(bridge_post("bridgePost.0", 461, coll, mat))
+    objs.append(bridge_pile("bridgePile.0", 462, coll, mat))
     for v in range(2):
         objs.append(grass_model(f"tuft.{v}", "grass", 300 + v, coll, mat, 3, 0.42, 0.36))
         objs.append(grass_model(f"tuftDry.{v}", "grassDry", 310 + v, coll, mat, 3, 0.42, 0.36))
