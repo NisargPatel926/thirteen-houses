@@ -19,8 +19,8 @@ export class Gates {
   }
 
   /** A gate whose doorway is centred on x, standing on y, with its front face at z; scale stretches it taller. */
-  add(x, y, z, scale = 1, name = "") {
-    const W = 2, H = 3 * scale;
+  add(x, y, z, scale = 1, name = "", width = 2) {
+    const W = width, H = 3 * scale;
     const frame = new THREE.Mesh(new THREE.PlaneGeometry(W, H), this.frameMat);
     frame.position.set(x, y + H / 2, z + 0.01);
     frame.receiveShadow = true;

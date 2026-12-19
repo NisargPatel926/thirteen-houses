@@ -37,6 +37,12 @@ export class Townsfolk {
     };
 
     for (const c of castles) {
+      // people who keep to one spot (guards in a throne room, a lord, a cook), facing `face`
+      for (const q of c.people ?? []) {
+        const p = person(q.kind, c.house, q.x, q.z, null);
+        p.want = p.heading = q.face ?? 0;
+        this.place(p, 0);
+      }
       const g = c.gate;
       // the guard stands beside the gate, outside, facing the road
       person("guard", c.house, g.x - 2.1, g.z + 1.1, null);

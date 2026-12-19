@@ -140,6 +140,11 @@ export class Player {
     if (input.has("ArrowLeft")) dx -= 1;
     if (input.has("ArrowRight")) dx += 1;
     this.moving = dx !== 0 || dz !== 0;
+    // the arrows mean screen directions: turn them by the camera's yaw
+    if (this.yaw) {
+      const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+      [dx, dz] = [dx * c + dz * s, -dx * s + dz * c];
+    }
 
     // jump on a fresh press of Z, from the ground
     const jump = input.has("KeyZ");

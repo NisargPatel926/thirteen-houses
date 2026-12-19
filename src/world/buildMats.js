@@ -82,6 +82,12 @@ export function buildMaterial(name, color = null, opts = {}) {
   return m;
 }
 
+/** The raw cell textures and their mean colours, for materials that sample them their own way. */
+export function buildTextures() {
+  const { tex, mean } = need();
+  return { tex, mean };
+}
+
 export function gateTextures() {
   return need().gate;
 }

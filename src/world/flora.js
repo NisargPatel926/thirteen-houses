@@ -68,7 +68,7 @@ export function buildFlora(map, scene, kit, reach = 1) {
   const { W, H } = map;
   const CW = Math.ceil(W / CHUNK), CHh = Math.ceil(H / CHUNK);
   const buckets = names.map(() => Array.from({ length: CW * CHh }, () => []));
-  function put(kind, x, y, z, scale = 1, flip = false, wet = false) {
+  function put(kind, x, y, z, scale = 1, flip = false, wet = false, yaw = NaN, variant = -1) {
     // near a natural edge the ground under the plant may belong to the next tile over: sit on it,
     // and skip plants that would stand in the water (bank boulders may: they sit half in it)
     const i = Math.floor(x), j = Math.floor(z);
@@ -80,8 +80,8 @@ export function buildFlora(map, scene, kit, reach = 1) {
     const c = Math.floor(z / CHUNK) * CW + Math.floor(x / CHUNK);
     const vs = variants[kind];
     if (!vs) return;
-    const v = vs[Math.floor(hash2(Math.floor(x * 13), Math.floor(z * 17), 23) * vs.length)];
-    buckets[kindId[v]][c].push(x, y, z, flip ? -scale : scale);
+    const v = vs[variant >= 0 ? variant % vs.length : Math.floor(hash2(Math.floor(x * 13), Math.floor(z * 17), 23) * vs.length)];
+    buckets[kindId[v]][c].push(x, y, z, flip ? -scale : scale, yaw);
   }
   // big trees keep their distance so crowns overlap but trunks don't stack
   const taken = new Uint8Array(W * H);
@@ -135,6 +135,13 @@ export function buildFlora(map, scene, kit, reach = 1) {
           const bz = j + 0.5 + wz * 0.42 + (wx ? along * 0.9 : (hash2(i, j, 41 + e) - 0.5) * 0.3);
           put(stone, bx, h, bz, 0.85 + hash2(i, j, 50 + e) * 0.7, e % 2 === 0, true);
         }
+        // and pebbles all along the waterline, so the banks read as one continuous rocky edge
+        for (let e = 0; e < 3; e++) {
+          const along = (e + hash2(i, j, 60 + e)) / 3 - 0.5;
+          const px = i + 0.5 + wx * 0.36 + (wz ? along : (hash2(i, j, 63 + e) - 0.5) * 0.5);
+          const pz = j + 0.5 + wz * 0.36 + (wx ? along : (hash2(i, j, 66 + e) - 0.5) * 0.5);
+          put(stone, px, h, pz, 0.28 + hash2(i, j, 69 + e) * 0.2, e % 2 === 1, true);
+        }
         if (r2 < 0.4) continue;
       }
       if (map.brush[k]) {
@@ -143,6 +150,14 @@ export function buildFlora(map, scene, kit, reach = 1) {
         put(kind, i + 0.3 + r * 0.15, h, j + 0.35 + r2 * 0.1, 0.95 + r3 * 0.15, flip);
         put(kind, i + 0.7 - r3 * 0.15, h, j + 0.8 + r * 0.1, 0.9 + r2 * 0.15, !flip);
         continue;
+      }
+      const warm = b !== B.COLD && b !== B.SNOW && b !== B.ASH && b !== B.DESERT;
+      if (f > 0 && r >= f * 0.7 && r < f * 0.7 + 0.07 && warm) {
+        // the forest floor between the trees: stumps, fallen logs, mushrooms
+        const pick = hash2(i, j, 7);
+        if (pick < 0.3) put("stump", x, h, z, 0.85 + r2 * 0.3, flip);
+        else if (pick < 0.55) put("log", x, h, z, 0.8 + r2 * 0.3, flip);
+        else put("mushroom", x, h, z, 1 + r2 * 0.4, flip);
       }
       if (f > 0 && r < f * 0.7 && free(i, j, 1)) {
         const kind = treeKind(u, v, b, r2);
@@ -165,14 +180,62 @@ export function buildFlora(map, scene, kit, reach = 1) {
       if (t === T.TUNDRA && r2 < 0.22) put("tuftFrost", tx, h, tz, 1, r < 0.5);
       if (t === T.ASH && r2 < 0.03) put("tuftDry", tx, h, tz, 0.8, r < 0.5);
       if ((t === T.GRASS || t === T.GRASS_DRY) && r3 < 0.012) put("bush", x, h, z, 0.9, flip);
+      // wildflowers in meadows: patches a few tiles across, one colour to a patch
+      if ((t === T.GRASS || t === T.GRASS_DRY || t === T.FOREST) && warm) {
+        const pi = Math.floor(i / 5), pj = Math.floor(j / 5);
+        const meadow = hash2(pi, pj, 91);
+        const dense = meadow < 0.35 ? 0.45 : 0.04;
+        if (hash2(i, j, 92) < dense) {
+          const fx = i + 0.2 + hash2(i, j, 93) * 0.6, fz = j + 0.2 + hash2(i, j, 94) * 0.6;
+          const colour = t === T.GRASS_DRY ? 1 : Math.floor(hash2(pi, pj, 95) * 4);
+          put("flowers", fx, h, fz, 0.9 + r * 0.4, flip, false, NaN, colour);
+        }
+      }
       if (t === T.SAND && r < 0.02 && h > WATER_LEVEL) put("rock", x, h, z, 0.6, flip);
+    }
+
+  // split-rail fences round the fields, and along stretches of road through grassland
+  const typeAt = (i, j) => (map.inside(i, j) ? map.type[map.idx(i, j)] : -1);
+  const openGround = (i, j) => {
+    if (!map.inside(i, j)) return false;
+    const k = map.idx(i, j);
+    if (map.water[k] || map.solid[k] || map.bridge[k] || map.brush[k]) return false;
+    const t = map.type[k];
+    return t === T.GRASS || t === T.GRASS_DRY || t === T.SOIL || t === T.FOREST;
+  };
+  const fenceAt = (i, j, di, dj) => {
+    // the edge between tile (i, j) and its neighbour (i + di, j + dj)
+    const x = i + 0.5 + di * 0.5, z = j + 0.5 + dj * 0.5;
+    const h = Math.max(map.height[map.idx(i, j)], map.height[map.idx(i + di, j + dj)]);
+    if (Math.abs(map.height[map.idx(i, j)] - map.height[map.idx(i + di, j + dj)]) > 0.3) return;
+    put("fence", x, h, z, 1, false, false, di ? Math.PI / 2 : 0, (i + j) & 1);
+  };
+  for (let j = 1; j < H - 1; j++)
+    for (let i = 1; i < W - 1; i++) {
+      const t = map.type[j * W + i];
+      if (t !== T.FIELD && t !== T.ROAD) continue;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ni = i + di, nj = j + dj;
+        if (!openGround(ni, nj)) continue;
+        if (t === T.FIELD) {
+          if (hash2(i * 2 + di, j * 2 + dj, 71) < 0.1) continue; // a gap now and then
+          fenceAt(i, j, di, dj);
+        } else {
+          if (typeAt(ni, nj) === T.FIELD) continue;
+          // a fenced stretch of road: whole runs of about eight tiles, one side at a time
+          const keep = di ? hash2(Math.floor(j / 8), i * 4 + di + 1, 72) : hash2(Math.floor(i / 8), j * 4 + dj + 2, 73);
+          if (keep > 0.22) continue;
+          if (map.height[map.idx(i, j)] > 6) continue;
+          fenceAt(i, j, di, dj);
+        }
+      }
     }
 
   // capacity: enough for the densest ACTIVE_MAX chunks of each kind
   const ACTIVE_MAX = Math.ceil(20 * reach * reach);
   const group = new THREE.Group();
   names.forEach((n, id) => {
-    const counts = buckets[id].map((a) => a.length / 4).sort((a, b) => b - a);
+    const counts = buckets[id].map((a) => a.length / 5).sort((a, b) => b - a);
     const cap = Math.max(1, counts.slice(0, ACTIVE_MAX).reduce((a, b) => a + b, 0));
     const mesh = kinds[n];
     resize(mesh, cap);
@@ -209,11 +272,11 @@ export function buildFlora(map, scene, kit, reach = 1) {
         let c = 0;
         for (const ch of chunks) {
           const a = buckets[id][ch];
-          for (let p = 0; p < a.length && c < cap; p += 4, c++) {
-            const x = a[p], y = a[p + 1], z = a[p + 2], sc = a[p + 3], scale = Math.abs(sc);
+          for (let p = 0; p < a.length && c < cap; p += 5, c++) {
+            const x = a[p], y = a[p + 1], z = a[p + 2], sc = a[p + 3], scale = Math.abs(sc), yaw = a[p + 4];
             if (clear && x > clear.x0 && x < clear.x1 && z > clear.z0 && z < clear.z1) { c--; continue; }
             // each plant at its own turn and a little size variety; the sign of the scale picks a mirror
-            q.setFromAxisAngle(yAxis, hash2(Math.floor(x * 97), Math.floor(z * 89), 17) * Math.PI * 2);
+            q.setFromAxisAngle(yAxis, Number.isNaN(yaw) ? hash2(Math.floor(x * 97), Math.floor(z * 89), 17) * Math.PI * 2 : yaw);
             s.set(scale, scale * (sc < 0 ? 0.92 : 1.05), scale);
             m.compose(v.set(x, y, z), q, s);
             mesh.setMatrixAt(c, m);

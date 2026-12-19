@@ -7,12 +7,17 @@
 // Every gate faces south, toward the camera and the road. Also builds the bridges.
 
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { HOUSES, PX, WORLD_W, WORLD_H } from "../config.js";
-import { flatten, markSolid, clearSolid, T, B } from "./heightmap.js";
+import { flatten, markSolid as markTiles, clearSolid as clearTiles, T, B } from "./heightmap.js";
 import { STONES } from "./textures.js";
-import { buildMaterial } from "./buildMats.js";
-import { box, cylinder, disc, crenels, ringCrenels, bannerTexture } from "./castle.js";
+import { bannerTexture } from "./castle.js";
+import {
+  ArchKit, stoneMaterial, buildMaterial, propsMaterial, bbox, placed, parapet, ringParapet, drum, disc, windowsAlong,
+  buttresses, prism, cone, pyramid, dome, taper,
+} from "./archKit.js";
+
+/** Every stronghold is laid out at design size, then built this much larger about its centre. */
+const S = 1.4;
 
 const ROOFS = {
   slate: ["#141a2e", "#1e2a48", "#2a3c66", "#3a5284", "#5070a4"],
@@ -30,108 +35,38 @@ const ROOFS = {
   hedge: ["#0e2018", "#173424", "#22502e", "#34683a", "#4e8444"],
 };
 
-// ---- geometry helpers ------------------------------------------------------------------------------
+const OUT = { n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0] };
 
-function scaleUV(g, su, sv) {
+// ---- design space -> world: the parts are placed at design size and the finished group is scaled by S
+// about (cx, y, cz); walking is blocked on the world tiles, so solids, fields and effects are scaled here.
+
+let XF = null;
+const xf = (x, z) => [XF.cx + (x - XF.cx) * S, XF.cz + (z - XF.cz) * S];
+function markSolid(map, x0, z0, x1, z1) {
+  markTiles(map, ...xf(x0, z0), ...xf(x1, z1));
+}
+function clearSolid(map, x0, z0, x1, z1) {
+  clearTiles(map, ...xf(x0, z0), ...xf(x1, z1));
+}
+
+// ---- shapes with UVs in world units (for the shingle, wood, log and hedge textures; stone needs none) ----
+
+function box(w, h, d, x, y, z, tw = 2) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const uv = g.attributes.uv, n = g.attributes.normal;
+  for (let k = 0; k < uv.count; k++) {
+    const nx = Math.abs(n.getX(k)), ny = Math.abs(n.getY(k));
+    const su = nx > 0.5 ? d : w, sv = ny > 0.5 ? d : h;
+    uv.setXY(k, (uv.getX(k) * su) / tw, (uv.getY(k) * sv) / tw);
+  }
+  return g.translate(x, y + h / 2, z);
+}
+
+function cylinder(r, h, x, y, z, seg = 14, tw = 2) {
+  const g = new THREE.CylinderGeometry(r, r, h, seg, 1, true);
   const uv = g.attributes.uv;
-  for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * su, uv.getY(k) * sv);
-  return g;
-}
-
-function cone(r, h, x, y, z, seg = 12) {
-  const g = new THREE.CylinderGeometry(0.02, r, h, seg, 1, true);
-  scaleUV(g, 2 * Math.PI * r, Math.hypot(r, h));
+  for (let k = 0; k < uv.count; k++) uv.setXY(k, (uv.getX(k) * 2 * Math.PI * r) / tw, (uv.getY(k) * h) / tw);
   return g.translate(x, y + h / 2, z);
-}
-
-function pyramid(hw, hd, h, x, y, z) {
-  const g = new THREE.CylinderGeometry(0.02, Math.SQRT2, h, 4, 1, true);
-  g.rotateY(Math.PI / 4);
-  g.scale(hw, 1, hd);
-  scaleUV(g, 4 * (hw + hd), Math.hypot(Math.max(hw, hd), h));
-  return g.translate(x, y + h / 2, z);
-}
-
-function dome(r, x, y, z, squash = 1) {
-  const g = new THREE.SphereGeometry(r, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2);
-  g.scale(1, squash, 1);
-  scaleUV(g, Math.PI * r, r * 1.6);
-  return g.translate(x, y, z);
-}
-
-function taper(r0, r1, h, x, y, z, seg = 4) {
-  const g = new THREE.CylinderGeometry(r1, r0, h, seg, 1, true);
-  if (seg === 4) g.rotateY(Math.PI / 4);
-  scaleUV(g, seg * r0 * 1.5, h / 2);
-  return g.translate(x, y + h / 2, z);
-}
-
-/** Non-indexed geometry from a flat list of triangles [[a,b,c], uvs]. */
-function tris(list) {
-  const pos = [], uv = [];
-  for (const [a, b, c, ua, ub, uc] of list) {
-    pos.push(...a, ...b, ...c);
-    uv.push(...ua, ...ub, ...uc);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-  g.computeVertexNormals();
-  return g;
-}
-
-/** Pitched roof with its ridge along x; returns [roof slopes, gable ends]. axis "z" turns it a quarter. */
-function prism(x0, x1, z0, z1, y, rh, axis = "x", over = 0.35) {
-  const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
-  let L, D;
-  if (axis === "x") { L = x1 - x0; D = z1 - z0; } else { L = z1 - z0; D = x1 - x0; }
-  // build around the origin with the ridge on x, then place
-  const a0 = -L / 2 - over, a1 = L / 2 + over, b0 = -D / 2 - over, b1 = D / 2 + over;
-  const yE = y - 0.12, top = y + rh;
-  const slope = Math.hypot(rh, D / 2 + over);
-  const LL = a1 - a0;
-  const roofG = tris([
-    [[a0, yE, b1], [a1, yE, b1], [a1, top, 0], [0, 0], [LL, 0], [LL, slope]],
-    [[a0, yE, b1], [a1, top, 0], [a0, top, 0], [0, 0], [LL, slope], [0, slope]],
-    [[a1, yE, b0], [a0, yE, b0], [a0, top, 0], [0, 0], [LL, 0], [LL, slope]],
-    [[a1, yE, b0], [a0, top, 0], [a1, top, 0], [0, 0], [LL, slope], [0, slope]],
-  ]);
-  const g0 = -L / 2, g1 = L / 2, d0 = -D / 2, d1 = D / 2;
-  const gable = tris([
-    [[g0, y, d0], [g0, y, d1], [g0, top, 0], [0, 0], [D / 2, 0], [D / 4, rh / 2]],
-    [[g1, y, d1], [g1, y, d0], [g1, top, 0], [0, 0], [D / 2, 0], [D / 4, rh / 2]],
-  ]);
-  for (const g of [roofG, gable]) {
-    if (axis !== "x") g.rotateY(Math.PI / 2);
-    g.translate(mx, 0, mz);
-  }
-  return [roofG, gable];
-}
-
-// ---- the kit: parts sorted by material, merged into a handful of meshes per stronghold --------------
-
-class Kit {
-  constructor() {
-    this.p = { wall: [], top: [], roof: [], wood: [], logs: [], dark: [], accent: [], hedge: [] };
-  }
-  add(kind, ...gs) {
-    for (const g of gs.flat()) {
-      const n = g.index ? g.toNonIndexed() : g;
-      if (!n.attributes.normal) n.computeVertexNormals();
-      this.p[kind].push(n);
-    }
-  }
-  build(mats) {
-    const group = new THREE.Group();
-    for (const [k, list] of Object.entries(this.p)) {
-      if (!list.length) continue;
-      const m = new THREE.Mesh(mergeGeometries(list), mats[k]);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      group.add(m);
-    }
-    return group;
-  }
 }
 
 const SHARED = {};
@@ -146,64 +81,73 @@ function shared() {
 }
 
 // ---- parts -------------------------------------------------------------------------------------------
+// The camera looks from the south-east, so the detail (slits, windows, buttresses) goes on the south and
+// east faces; parapets run all round since their tops are seen from above.
+
+const SEEN = new Set(["s", "e"]);
 
 function curtain(c, X0, Z0, X1, Z1, H, gateHalf = 1.5, { crenel = true, palisade = false } = {}) {
   const { kit, y, cx, map } = c;
-  const mx = (X0 + X1) / 2, mz = (Z0 + Z1) / 2;
   const runs = [
-    [X0, Z0 + 0.5, X1, Z0 + 0.5],
-    [X0 + 0.5, Z0, X0 + 0.5, Z1],
-    [X1 - 0.5, Z0, X1 - 0.5, Z1],
-    [X0, Z1 - 0.5, cx - gateHalf, Z1 - 0.5],
-    [cx + gateHalf, Z1 - 0.5, X1, Z1 - 0.5],
+    // [x0, z0, x1, z1, outward]
+    [X0, Z0, X1, Z0 + 1, "n"],
+    [X0, Z0, X0 + 1, Z1, "w"],
+    [X1 - 1, Z0, X1, Z1, "e"],
+    [X0, Z1 - 1, cx - gateHalf, Z1, "s"],
+    [cx + gateHalf, Z1 - 1, X1, Z1, "s"],
   ];
-  if (palisade) {
-    // sharpened logs side by side
-    for (const [x0, z0, x1, z1] of runs) {
-      const len = Math.hypot(x1 - x0, z1 - z0);
+  for (const [x0, z0, x1, z1, o] of runs) {
+    const w = x1 - x0, d = z1 - z0, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+    const [ox, oz] = OUT[o];
+    if (palisade) {
+      // sharpened logs side by side
+      const along = ox === 0;
+      const len = along ? w : d;
       const n = Math.max(1, Math.round(len / 0.5));
       for (let k = 0; k < n; k++) {
         const t = (k + 0.5) / n;
-        const x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t;
+        const x = along ? x0 + w * t : mx, z = along ? mz : z0 + d * t;
         const hh = H - 0.3 + ((k * 7) % 3) * 0.15;
         kit.add("logs", cylinder(0.27, hh, x, y, z, 8, 1));
         kit.add("logs", cone(0.27, 0.5, x, y + hh, z, 8));
       }
+    } else {
+      kit.add("wall", bbox(w, H, d, mx, y, mz, 0.08));
+      // a battered plinth along the foot, outside
+      kit.add("wall", bbox(w + Math.abs(ox) * 0.4, 0.7, d + Math.abs(oz) * 0.4, mx + ox * 0.2, y, mz + oz * 0.2, 0.1));
+      // a string course under the parapet
+      kit.add("wall", bbox(w + Math.abs(ox) * 0.24, 0.16, d + Math.abs(oz) * 0.24, mx + ox * 0.12, y + H - 0.75, mz + oz * 0.12, 0.05));
+      const ex = o === "e" ? x1 : x0, ez = o === "s" ? z1 : z0;
+      const along = ox === 0;
+      const [px0, pz0, px1, pz1] = along ? [x0, ez, x1, ez] : [ex, z0, ex, z1];
+      if (crenel) parapet(kit, px0 - ox * 0.2, pz0 - oz * 0.2, px1 - ox * 0.2, pz1 - oz * 0.2, y + H, OUT[o], { corbels: true, variant: (x0 + z0) | 0 });
+      if (SEEN.has(o)) {
+        windowsAlong(kit, px0 + ox * 0.01, pz0 + oz * 0.01, px1 + ox * 0.01, pz1 + oz * 0.01, y + Math.min(1.6, H - 2), OUT[o], { step: 3, name: "cSlit" });
+        if (o === "e") buttresses(kit, px0, pz0, px1, pz1, y, H - 1, OUT[o], 4.5);
+      }
     }
-  } else {
-    kit.add("wall", box(X1 - X0, H, 1, mx, y, Z0 + 0.5));
-    kit.add("wall", box(1, H, Z1 - Z0, X0 + 0.5, y, mz));
-    kit.add("wall", box(1, H, Z1 - Z0, X1 - 0.5, y, mz));
-    kit.add("wall", box(cx - gateHalf - X0, H, 1, (X0 + cx - gateHalf) / 2, y, Z1 - 0.5));
-    kit.add("wall", box(X1 - cx - gateHalf, H, 1, (X1 + cx + gateHalf) / 2, y, Z1 - 0.5));
-    kit.add("top", box(X1 - X0, 0.12, 1, mx, y + H, Z0 + 0.5, 1));
-    kit.add("top", box(1, 0.12, Z1 - Z0, X0 + 0.5, y + H, mz, 1));
-    kit.add("top", box(1, 0.12, Z1 - Z0, X1 - 0.5, y + H, mz, 1));
-    kit.add("top", box(cx - gateHalf - X0, 0.12, 1, (X0 + cx - gateHalf) / 2, y + H, Z1 - 0.5, 1));
-    kit.add("top", box(X1 - cx - gateHalf, 0.12, 1, (X1 + cx + gateHalf) / 2, y + H, Z1 - 0.5, 1));
-    if (crenel) {
-      kit.add("wall", crenels(X0, Z0 + 0.2, X1, Z0 + 0.2, y + H, 0.4));
-      kit.add("wall", crenels(X0 + 0.2, Z0, X0 + 0.2, Z1, y + H, 0.4));
-      kit.add("wall", crenels(X1 - 0.2, Z0, X1 - 0.2, Z1, y + H, 0.4));
-      kit.add("wall", crenels(X0, Z1 - 0.2, cx - gateHalf - 1.1, Z1 - 0.2, y + H, 0.4));
-      kit.add("wall", crenels(cx + gateHalf + 1.1, Z1 - 0.2, X1, Z1 - 0.2, y + H, 0.4));
-    }
+    markSolid(map, x0, z0, x1, z1);
   }
-  markSolid(map, X0, Z0, X1, Z0 + 1);
-  markSolid(map, X0, Z0, X0 + 1, Z1);
-  markSolid(map, X1 - 1, Z0, X1, Z1);
-  markSolid(map, X0, Z1 - 1, cx - gateHalf, Z1);
-  markSolid(map, cx + gateHalf, Z1 - 1, X1, Z1);
 }
 
 function gatehouse(c, Z1, gh, { roof = "crenel", roofH = 1.6, mat = "wall", doorScale = 1 } = {}) {
   const { kit, y, cx, map } = c;
-  kit.add(mat, box(1.6, gh, 2, cx - 2.3, y, Z1 - 0.3));
-  kit.add(mat, box(1.6, gh, 2, cx + 2.3, y, Z1 - 0.3));
-  kit.add(mat, box(3, gh - 3 * doorScale, 2, cx, y + 3 * doorScale, Z1 - 0.3));
+  const stone = mat !== "wood";
+  const body = (w, h, d, x, yy, z) => kit.add(mat, stone ? bbox(w, h, d, x, yy, z, 0.08) : box(w, h, d, x, yy, z));
+  for (const s of [-1, 1]) {
+    body(1.6, gh, 2, cx + s * 2.3, y, Z1 - 0.3);
+    if (stone) {
+      body(1.85, 0.8, 2.25, cx + s * 2.3, y, Z1 - 0.3);
+      kit.add("wall", placed("cSlit", cx + s * 2.3, y + gh * 0.45, Z1 + 0.7, 0));
+    }
+  }
+  body(3, gh - 3 * doorScale, 2, cx, y + 3 * doorScale, Z1 - 0.3);
+  if (stone) kit.add("wall", placed("cDoorway", cx, y, Z1 + 0.7, 0, [1.85, 1.2 * doorScale, 1]));
   if (roof === "crenel") {
-    kit.add("top", box(6.2, 0.12, 2, cx, y + gh, Z1 - 0.3, 1));
-    kit.add(mat, crenels(cx - 3.1, Z1 + 0.55, cx + 3.1, Z1 + 0.55, y + gh, 0.4));
+    kit.add("top", bbox(6.2, 0.12, 2, cx, y + gh, Z1 - 0.3, 0.04));
+    parapet(kit, cx - 3.1, Z1 + 0.5, cx + 3.1, Z1 + 0.5, y + gh, OUT.s, { corbels: true });
+    parapet(kit, cx - 2.9, Z1 - 1.3, cx - 2.9, Z1 + 0.3, y + gh, OUT.w);
+    parapet(kit, cx + 2.9, Z1 - 1.3, cx + 2.9, Z1 + 0.3, y + gh, OUT.e);
   } else {
     const [r, g] = prism(cx - 3.1, cx + 3.1, Z1 - 1.3, Z1 + 0.7, y + gh, roofH, "x", 0.25);
     kit.add("roof", r);
@@ -213,9 +157,9 @@ function gatehouse(c, Z1, gh, { roof = "crenel", roofH = 1.6, mat = "wall", door
   markSolid(map, cx - 3.1, Z1 - 1.3, cx - 1.5, Z1 + 0.7);
   markSolid(map, cx + 1.5, Z1 - 1.3, cx + 3.1, Z1 + 0.7);
   clearSolid(map, cx - 1.5, Z1 - 1.3, cx + 1.5, Z1 + 1);
-  c.gate = { x: cx, y, z: Z1 + 0.75, door: Z1 + 0.71, scale: doorScale };
+  c.gate = { x: cx, y, z: Z1 + 0.75, door: Z1 + 0.71, scale: doorScale, width: 3 };
   c.gateTop = y + gh;
-  c.banners.push([cx - 2.3, y + gh, Z1 + 0.72], [cx + 2.3, y + gh, Z1 + 0.72]);
+  c.banners.push([cx - 2.3, y + gh - 0.5, Z1 + 0.74], [cx + 2.3, y + gh - 0.5, Z1 + 0.74]);
   c.fx.push({ kind: "torch", x: cx - 1.25, y: y + 1.6, z: Z1 + 0.8, light: { intensity: 8, distance: 6, dy: 0.6 } });
   c.fx.push({ kind: "torch", x: cx + 1.25, y: y + 1.6, z: Z1 + 0.8, light: { intensity: 8, distance: 6, dy: 0.6 } });
 }
@@ -225,18 +169,18 @@ function roofShape(c, kind, x, y, z, hw, hd, h, finial = false) {
   const { kit } = c;
   let apex = y;
   if (kind === "cone") { kit.add("roof", cone(hw, h, x, y, z)); apex = y + h; }
-  else if (kind === "spire") { kit.add("roof", cone(hw * 0.85, h * 1.9, x, y, z, 10)); apex = y + h * 1.9; }
+  else if (kind === "spire") { kit.add("roof", cone(hw * 0.85, h * 1.9, x, y, z, 16)); apex = y + h * 1.9; }
   else if (kind === "pyramid") { kit.add("roof", pyramid(hw, hd, h, x, y, z)); apex = y + h; }
   else if (kind === "tallpyramid") { kit.add("roof", pyramid(hw, hd, h * 2, x, y, z)); apex = y + h * 2; }
   else if (kind === "dome") { kit.add("roof", dome(Math.min(hw, hd), x, y, z, 0.9)); apex = y + Math.min(hw, hd) * 0.9; }
   else if (kind === "bulb") {
     kit.add("roof", dome(Math.min(hw, hd), x, y, z, 1.3));
-    kit.add("roof", cone(Math.min(hw, hd) * 0.4, h * 0.8, x, y + Math.min(hw, hd) * 1.2, z, 8));
+    kit.add("roof", cone(Math.min(hw, hd) * 0.4, h * 0.8, x, y + Math.min(hw, hd) * 1.2, z, 12));
     apex = y + Math.min(hw, hd) * 1.2 + h * 0.8;
   }
   if (finial && kind !== "none") {
-    kit.add("accent", box(0.12, 0.7, 0.12, x, apex - 0.1, z, 1));
-    kit.add("accent", box(0.3, 0.3, 0.3, x, apex + 0.45, z, 1));
+    kit.add("accent", bbox(0.12, 0.7, 0.12, x, apex - 0.1, z, 0.03));
+    kit.add("accent", bbox(0.3, 0.3, 0.3, x, apex + 0.45, z, 0.06));
     apex += 0.75;
   }
   return apex;
@@ -245,26 +189,42 @@ function roofShape(c, kind, x, y, z, hw, hd, h, finial = false) {
 function tower(c, x, z, s) {
   const { kit, y, map } = c;
   const { shape = "round", r = 2, h = 7, roof = "crenel", roofH = r * 1.8, mat = "wall", finial = false, slits = true } = s;
+  const stone = mat !== "wood";
   let topY = y + h, apex = y + h;
   if (shape === "round") {
-    kit.add(mat, cylinder(r, h, x, y, z));
-    kit.add(mat, cylinder(r + 0.25, 0.6, x, y + h - 0.6, z));
-    kit.add("top", disc(r + 0.25, x, y + h, z));
-    if (roof === "crenel") kit.add(mat, ringCrenels(x, z, r + 0.25, y + h, r > 2 ? 14 : 10));
-    else apex = roofShape(c, roof, x, y + h, z, r + 0.5, r + 0.5, roofH, finial);
-  } else {
-    kit.add(mat, box(2 * r, h, 2 * r, x, y, z));
-    kit.add(mat, box(2 * r + 0.4, 0.5, 2 * r + 0.4, x, y + h - 0.5, z));
-    const R = r + 0.2;
-    kit.add("top", box(2 * R, 0.12, 2 * R, x, y + h, z, 1));
+    kit.add(mat, drum(r, h, x, y, z, 32));
+    kit.add(mat, drum(r + 0.22, 0.8, x, y, z, 32)); // the batter at its foot
     if (roof === "crenel") {
-      kit.add(mat, crenels(x - R, z + R - 0.2, x + R, z + R - 0.2, y + h, 0.4));
-      kit.add(mat, crenels(x - R, z - R + 0.2, x + R, z - R + 0.2, y + h, 0.4));
-      kit.add(mat, crenels(x - R + 0.2, z - R, x - R + 0.2, z + R, y + h, 0.4));
-      kit.add(mat, crenels(x + R - 0.2, z - R, x + R - 0.2, z + R, y + h, 0.4));
+      kit.add(mat, drum(r + 0.3, 0.45, x, y + h - 0.45, z, 32));
+      kit.add("top", disc(r + 0.3, x, y + h, z, 32));
+      ringParapet(kit, x, z, r + 0.3, y + h);
+    } else {
+      kit.add(mat, drum(r + 0.2, 0.35, x, y + h - 0.35, z, 32));
+      kit.add("top", disc(r + 0.2, x, y + h, z, 32));
+      apex = roofShape(c, roof, x, y + h, z, r + 0.45, r + 0.45, roofH, finial);
+    }
+    if (slits && stone)
+      for (let k = 0; k < Math.floor((h - 1.5) / 2.8); k++)
+        for (const a of [0.25, 1.3]) kit.add("wall", placed("cSlit", x + Math.sin(a) * r, y + 1.8 + k * 2.8, z + Math.cos(a) * r, a));
+  } else {
+    const body = (w, hh, d, yy, rr) => kit.add(mat, stone ? bbox(w, hh, d, x, yy, z, rr) : box(w, hh, d, x, yy, z));
+    body(2 * r, h, 2 * r, y, 0.1);
+    body(2 * r + 0.3, 0.7, 2 * r + 0.3, y, 0.1);
+    body(2 * r + 0.4, 0.5, 2 * r + 0.4, y + h - 0.5, 0.08);
+    const R = r + 0.2;
+    kit.add("top", stone ? bbox(2 * R, 0.12, 2 * R, x, y + h, z, 0.04) : box(2 * R, 0.12, 2 * R, x, y + h, z, 1));
+    if (roof === "crenel") {
+      parapet(kit, x - R, z + R - 0.2, x + R, z + R - 0.2, y + h, OUT.s, { corbels: true });
+      parapet(kit, x - R, z - R + 0.2, x + R, z - R + 0.2, y + h, OUT.n);
+      parapet(kit, x - R + 0.2, z - R + 0.6, x - R + 0.2, z + R - 0.6, y + h, OUT.w);
+      parapet(kit, x + R - 0.2, z - R + 0.6, x + R - 0.2, z + R - 0.6, y + h, OUT.e, { corbels: true });
     } else apex = roofShape(c, roof, x, y + h, z, R + 0.25, R + 0.25, roofH, finial);
+    if (slits && stone)
+      for (let k = 0; k < Math.floor((h - 1.5) / 2.8); k++) {
+        kit.add("wall", placed("cSlit", x, y + 1.8 + k * 2.8, z + r + 0.01, 0));
+        kit.add("wall", placed("cSlit", x + r + 0.01, y + 1.8 + k * 2.8, z, Math.PI / 2));
+      }
   }
-  if (slits) for (let k = 0; k < Math.floor((h - 1.5) / 2.8); k++) kit.add("dark", box(0.25, 0.9, 0.1, x, y + 2 + k * 2.8, z + r + 0.03, 1));
   markSolid(map, x - r, z - r, x + r, z + r);
   return { x, y: topY, z, apex, crenel: roof === "crenel" };
 }
@@ -274,8 +234,13 @@ function hall(c, x0, z0, x1, z1, h, roof = "prism", roofH = 2, o = {}) {
   const { kit, y, map } = c;
   const yb = y + (o.base ?? 0);
   const mat = o.mat ?? "wall";
+  const stone = mat !== "wood";
   const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, w = x1 - x0, d = z1 - z0;
-  kit.add(mat, box(w, h, d, mx, yb, mz));
+  if (stone) {
+    kit.add(mat, bbox(w, h, d, mx, yb, mz, 0.1));
+    kit.add(mat, bbox(w + 0.3, 0.6, d + 0.3, mx, yb, mz, 0.1)); // plinth
+    kit.add(mat, bbox(w + 0.24, 0.16, d + 0.24, mx, yb + h - 0.4, mz, 0.05)); // eaves course
+  } else kit.add(mat, box(w, h, d, mx, yb, mz));
   const top = yb + h;
   if (roof === "prism") {
     const [r, g] = prism(x0, x1, z0, z1, top, roofH, o.axis ?? (w >= d ? "x" : "z"));
@@ -284,24 +249,28 @@ function hall(c, x0, z0, x1, z1, h, roof = "prism", roofH = 2, o = {}) {
   } else if (roof === "hip") kit.add("roof", pyramid(w / 2 + 0.35, d / 2 + 0.35, roofH, mx, top - 0.1, mz));
   else if (roof === "dome") kit.add("roof", dome(Math.min(w, d) / 2, mx, top, mz, 0.9));
   else if (roof === "crenel" || roof === "flat") {
-    kit.add("top", box(w, 0.12, d, mx, top, mz, 1));
+    kit.add("top", bbox(w, 0.12, d, mx, top, mz, 0.04));
     if (roof === "crenel") {
-      kit.add(mat, crenels(x0, z1 - 0.2, x1, z1 - 0.2, top, 0.4));
-      kit.add(mat, crenels(x0, z0 + 0.2, x1, z0 + 0.2, top, 0.4));
-      kit.add(mat, crenels(x0 + 0.2, z0, x0 + 0.2, z1, top, 0.4));
-      kit.add(mat, crenels(x1 - 0.2, z0, x1 - 0.2, z1, top, 0.4));
+      parapet(kit, x0, z1 - 0.2, x1, z1 - 0.2, top, OUT.s, { corbels: true });
+      parapet(kit, x0, z0 + 0.2, x1, z0 + 0.2, top, OUT.n);
+      parapet(kit, x0 + 0.2, z0 + 0.6, x0 + 0.2, z1 - 0.6, top, OUT.w);
+      parapet(kit, x1 - 0.2, z0 + 0.6, x1 - 0.2, z1 - 0.6, top, OUT.e, { corbels: true });
     }
   }
-  // windows along the front, a door in the middle
-  if (o.windows !== false) {
-    const rows = h > 4.5 ? [1.6, h - 1.4] : h > 3 ? [h - 1.4] : [];
-    for (const wy of rows)
-      for (let wx = x0 + 1; wx <= x1 - 1; wx += 1.6) {
-        if (Math.abs(wx - mx) < 1.2 && wy < 2.5) continue;
-        kit.add("dark", box(0.42, 0.8, 0.08, wx, yb + wy - 0.4, z1 + 0.02, 1));
-      }
+  // arched windows on the south and east faces, a door in the middle of the front
+  if (o.windows !== false && h >= 3.4) {
+    const ws = Math.min(1, (h - 1.2) / 2.4);
+    const rows = h >= 7 ? [1.0, h - 1.6 - 1.5 * ws] : [h - 0.9 - 1.5 * ws];
+    for (const wy of rows) {
+      const skip = (x) => wy < 2.6 && Math.abs(x - mx) < 1.6;
+      windowsAlong(kit, x0, z1 + 0.01, x1, z1 + 0.01, yb + wy, OUT.s, { step: 2, skip, scale: ws });
+      windowsAlong(kit, x1 + 0.01, z0, x1 + 0.01, z1, yb + wy, OUT.e, { step: 2, scale: ws });
+    }
   }
-  if (o.door !== false && !o.base) kit.add("wood", box(1.4, 2.1, 0.14, mx, yb, z1 + 0.04, 1));
+  if (o.door !== false && !o.base) {
+    if (stone) kit.add(mat, placed("cDoorway", mx, yb, z1 + 0.02, 0, [1, 0.9, 1]));
+    kit.add("wood", box(1.5, 2.2, 0.1, mx, yb, z1 + 0.02, 1));
+  }
   markSolid(map, x0, z0, x1, z1);
   return { top, mx, mz };
 }
@@ -309,14 +278,12 @@ function hall(c, x0, z0, x1, z1, h, roof = "prism", roofH = 2, o = {}) {
 function column(c, x, z, h, o = {}) {
   const { kit, y, map } = c;
   const yb = y + (o.base ?? 0);
-  kit.add("top", box(0.6, 0.25, 0.6, x, yb, z, 1));
-  kit.add(o.mat ?? "top", cylinder(0.2, h - 0.5, x, yb + 0.25, z, 8, 1));
-  kit.add("top", box(0.6, 0.25, 0.6, x, yb + h - 0.25, z, 1));
+  kit.add("wall", placed("cPillar", x, yb, z, 0, [0.62, h / 3.98, 0.62]));
   if (o.solid !== false) markSolid(map, x - 0.2, z - 0.2, x + 0.2, z + 0.2);
 }
 
 function fountainBasin(c, x, z) {
-  // the pixelfx fountain draws its own basin; give it a raised stone kerb and block the tiles
+  // the pixelfx fountain draws its own basin; block the tiles under it
   c.fx.push({ kind: "fountain", x, y: c.y + 0.02, z, cull: 30 });
   markSolid(c.map, x - 2, z - 1, x + 2, z + 1);
 }
@@ -327,6 +294,8 @@ function hedge(c, x0, z0, x1, z1, h = 0.8) {
 }
 
 function setFields(map, x0, z0, x1, z1) {
+  [x0, z0] = xf(x0, z0);
+  [x1, z1] = xf(x1, z1);
   for (let j = Math.floor(z0); j <= z1; j++)
     for (let i = Math.floor(x0); i <= x1; i++) {
       if (!map.inside(i, j)) continue;
@@ -378,9 +347,9 @@ const DESIGNS = {
       back: { shape: "round", r: 1.5, h: 6, roof: "cone", roofH: 2.6 },
     });
     const k = hall(c, c.cx - 5, b.Z0 + 1, c.cx + 3, b.Z0 + 6, 5, "crenel");
-    c.kit.add("wall", cylinder(2.2, 2.4, c.cx - 1, k.top, b.Z0 + 3.5));
+    c.kit.add("wall", drum(2.2, 2.4, c.cx - 1, k.top, b.Z0 + 3.5, 32));
     c.kit.add("roof", dome(2.4, c.cx - 1, k.top + 2.4, b.Z0 + 3.5, 0.95));
-    c.kit.add("dark", box(0.7, 1.6, 0.1, c.cx - 1, k.top + 2.1, b.Z0 + 3.5 + 2.35, 1)); // the telescope slit
+    c.kit.add("dark", bbox(0.7, 1.6, 0.12, c.cx - 1, k.top + 2.1, b.Z0 + 3.5 + 2.35, 0.03)); // the telescope slit
     tower(c, c.cx + 5.5, b.Z0 + 3, { shape: "round", r: 1.2, h: 13, roof: "spire", roofH: 2.4, finial: true });
     return b.tops;
   },
@@ -393,7 +362,7 @@ const DESIGNS = {
     });
     hall(c, c.cx - 5, b.Z0 + 1, c.cx + 2, b.Z0 + 5, 4, "prism", 2.4);
     const lh = tower(c, c.cx + 5, b.Z0 + 3, { shape: "round", r: 1.5, h: 12, roof: "crenel" });
-    c.kit.add("accent", cylinder(0.9, 1.3, lh.x, lh.y, lh.z, 8, 1));
+    c.kit.add("accent", drum(0.9, 1.3, lh.x, lh.y, lh.z, 12));
     roofShape(c, "cone", lh.x, lh.y + 1.3, lh.z, 1.3, 1.3, 1.5, true);
     c.fx.push({ kind: "brazier", x: lh.x, y: lh.y + 0.1, z: lh.z + 1.0, light: { intensity: 36, distance: 16, dy: 1, color: "#ffe2a0" }, cull: 70 });
     return b.tops;
@@ -424,7 +393,7 @@ const DESIGNS = {
     hall(c, c.cx - 6, b.Z0 + 1, c.cx + 6, b.Z0 + 6, 4, "prism", 3);
     for (const [dx, dz] of [[-3, -3.5], [-3, 0], [-3, 3.5]]) {
       const x = b.X0 + dx, z = c.cz + dz;
-      c.kit.add("wall", cylinder(1.3, 5, x, c.y, z));
+      c.kit.add("wall", drum(1.3, 5, x, c.y, z, 24), drum(1.45, 0.6, x, c.y, z, 24));
       roofShape(c, "cone", x, c.y + 5, z, 1.5, 1.5, 1.6);
       markSolid(c.map, x - 1.3, z - 1.3, x + 1.3, z + 1.3);
     }
@@ -482,12 +451,12 @@ const DESIGNS = {
     const k = hall(c, c.cx - 6, b.Z0 + 1, c.cx + 6, b.Z0 + 6, 5, "prism", 2);
     for (const dx of [-4, 0, 4]) {
       const h = 4 + (dx === 0 ? 1.5 : 0);
-      c.kit.add("wall", box(1.3, h, 1.3, c.cx + dx, k.top, b.Z0 + 2.5));
-      c.kit.add("dark", box(0.9, 0.1, 0.9, c.cx + dx, k.top + h, b.Z0 + 2.5, 1));
-      c.fx.push({ kind: "brazier", x: c.cx + dx, y: k.top + h - 0.1, z: b.Z0 + 3.2, light: dx === 0 ? { intensity: 30, distance: 12, dy: 1, color: "#ff7a2a" } : null, cull: 60 });
+      c.kit.add("wall", bbox(1.3, h, 1.3, c.cx + dx, k.top - 1, b.Z0 + 2.5, 0.08), bbox(1.55, 0.3, 1.55, c.cx + dx, k.top + h - 1.3, b.Z0 + 2.5, 0.06));
+      c.kit.add("dark", bbox(0.9, 0.1, 0.9, c.cx + dx, k.top + h - 1, b.Z0 + 2.5, 0.02));
+      c.fx.push({ kind: "brazier", x: c.cx + dx, y: k.top + h - 1.1, z: b.Z0 + 3.2, light: dx === 0 ? { intensity: 30, distance: 12, dy: 1, color: "#ff7a2a" } : null, cull: 60 });
     }
     // the anvil itself, in the yard
-    c.kit.add("dark", box(1.6, 0.4, 0.8, c.cx + 4, c.y + 0.6, c.cz + 2, 1), box(0.8, 0.6, 0.6, c.cx + 4, c.y, c.cz + 2, 1));
+    c.kit.add("dark", bbox(1.6, 0.4, 0.8, c.cx + 4, c.y + 0.6, c.cz + 2, 0.06), bbox(0.8, 0.6, 0.6, c.cx + 4, c.y, c.cz + 2, 0.04));
     markSolid(c.map, c.cx + 3.2, c.cz + 1.6, c.cx + 4.8, c.cz + 2.4);
     c.lightColor = "#ff8a3a";
     return b.tops;
@@ -500,7 +469,7 @@ const DESIGNS = {
       back: { shape: "round", r: 1.4, h: 5.5, roof: "dome", finial: true },
     });
     // temple on a plinth, columns all round its front
-    c.kit.add("top", box(12, 0.6, 7, c.cx, c.y, b.Z0 + 4.5, 1));
+    c.kit.add("top", bbox(12, 0.6, 7, c.cx, c.y, b.Z0 + 4.5, 0.08));
     hall(c, c.cx - 5, b.Z0 + 1.5, c.cx + 5, b.Z0 + 5.5, 4, "prism", 1.8, { base: 0.6, windows: false });
     for (let x = c.cx - 5.4; x <= c.cx + 5.5; x += 1.8) column(c, x, b.Z0 + 7.3, 4, { base: 0.6 });
     const [r, g] = prism(c.cx - 5.8, c.cx + 5.8, b.Z0 + 5.5, b.Z0 + 7.8, c.y + 4.6, 1.2, "x", 0.2);
@@ -509,7 +478,7 @@ const DESIGNS = {
     markSolid(c.map, c.cx - 6, b.Z0 + 1, c.cx + 6, b.Z0 + 8);
     // the obelisk
     const ox = c.cx, oz = b.Z1 - 3.5;
-    c.kit.add("top", box(2, 0.8, 2, ox, c.y, oz, 1));
+    c.kit.add("top", bbox(2, 0.8, 2, ox, c.y, oz, 0.08));
     c.kit.add("wall", taper(0.9, 0.55, 10, ox, c.y + 0.8, oz));
     c.kit.add("accent", pyramid(0.55, 0.55, 1.2, ox, c.y + 10.8, oz));
     markSolid(c.map, ox - 1, oz - 1, ox + 1, oz + 1);
@@ -525,7 +494,7 @@ const DESIGNS = {
     });
     hall(c, c.cx - 6, b.Z0 + 1, c.cx + 1, b.Z0 + 6, 5, "prism", 2.6);
     const lh = tower(c, c.cx + 4.5, b.Z0 + 3, { shape: "round", r: 1.7, h: 13, roof: "crenel" });
-    c.kit.add("accent", cylinder(1, 1.4, lh.x, lh.y, lh.z, 8, 1));
+    c.kit.add("accent", drum(1, 1.4, lh.x, lh.y, lh.z, 12));
     roofShape(c, "dome", lh.x, lh.y + 1.4, lh.z, 1.3, 1.3, 1, true);
     c.fx.push({ kind: "brazier", x: lh.x, y: lh.y + 0.1, z: lh.z + 1.1, light: { intensity: 36, distance: 16, dy: 1, color: "#bfe4ff" }, cull: 70 });
     fountainBasin(c, c.cx - 3, b.Z1 - 3.5);
@@ -556,12 +525,12 @@ const DESIGNS = {
     });
     hall(c, c.cx - 7, b.Z0 + 1, c.cx + 1, b.Z0 + 5, 4.5, "hip", 2.4);
     const dx = c.cx + 5, dz = b.Z0 + 3.5;
-    c.kit.add("wall", cylinder(2.3, 7, dx, c.y, dz, 16));
+    c.kit.add("wall", drum(2.3, 7, dx, c.y, dz, 32), drum(2.5, 0.7, dx, c.y, dz, 32));
     roofShape(c, "cone", dx, c.y + 7, dz, 2.7, 2.7, 2.6, true);
     for (let row = 0; row < 4; row++)
       for (let k = -2; k <= 2; k++) {
         const a = Math.PI / 2 + k * 0.32 + (row % 2) * 0.16;
-        c.kit.add("dark", box(0.26, 0.3, 0.1, dx + Math.cos(a) * 2.32, c.y + 2.4 + row * 1.1, dz + Math.sin(a) * 2.32, 1));
+        c.kit.add("dark", bbox(0.26, 0.3, 0.1, dx + Math.cos(a) * 2.32, c.y + 2.4 + row * 1.1, dz + Math.sin(a) * 2.32, 0.03).rotateY(0));
       }
     markSolid(c.map, dx - 2.3, dz - 2.3, dx + 2.3, dz + 2.3);
     fountainBasin(c, c.cx - 2, b.Z1 - 4);
@@ -602,10 +571,10 @@ function prepareSite(map, cx, cz, hw, bz, fz) {
   const g = groundFor(map, cx, cz);
   flatten(map, cx - hw - 3, cz - bz - 3, cx + hw + 3, cz + fz + 4, y, g);
   flatten(map, cx - hw + 1, cz - bz + 1, cx + hw - 1, cz + fz - 1, y, T.PAVE);
-  flatten(map, cx - 3, cz + fz - 1, cx + 3, cz + fz + 3, y, T.PAVE);
+  flatten(map, cx - 4, cz + fz - 1, cx + 4, cz + fz + 3, y, T.PAVE);
   // the approach: a road stepping down (or up) half a unit at most per tile toward the valley road
   let h = y;
-  for (let j = cz + fz + 4; j <= cz + 22 && j < map.H; j++) {
+  for (let j = cz + fz + 4; j <= cz + fz + 20 && j < map.H; j++) {
     const orig = map.height[map.idx(cx, j)];
     const target = map.water[map.idx(cx, j)] ? Math.max(1, orig) : orig;
     h += Math.max(-0.5, Math.min(0.5, target - h));
@@ -626,23 +595,27 @@ function prepareSite(map, cx, cz, hw, bz, fz) {
 // ---- build them all ----------------------------------------------------------------------------------
 
 export function buildFortresses(map, scene) {
-  const S = shared();
+  const SH = shared();
   const out = [];
   const group = new THREE.Group();
   for (const h of HOUSES) {
     if (h.player) continue;
     const cx = Math.round(h.u * WORLD_W), cz = Math.round(h.v * WORLD_H);
-    const y = prepareSite(map, cx, cz, 12, 10, 8);
-    const kit = new Kit();
+    const y = prepareSite(map, cx, cz, Math.ceil(12 * S), Math.ceil(10 * S), Math.ceil(8 * S));
+    XF = { cx, cz };
+    const kit = new ArchKit();
     const c = { kit, map, cx, cz, y, fx: [], banners: [], house: h };
     const tops = DESIGNS[h.id](c);
     const look = LOOK[h.id];
+    const stone = stoneMaterial(STONES[look.stone][3], STONES[look.stone][4]);
     const mats = {
-      wall: buildMaterial("wall", STONES[look.stone][3]),
-      top: buildMaterial("top", STONES[look.stone][4]),
+      wall: stone, top: stone, stone,
       roof: buildMaterial("roof", ROOFS[look.roof][3]),
-      wood: S.wood, logs: S.logs, dark: S.dark, accent: S.accent, hedge: S.hedge,
+      wood: SH.wood, logs: SH.logs, dark: SH.dark, accent: SH.accent, hedge: SH.hedge,
     };
+    // braziers on crenelated front towers
+    for (const t of tops.slice(0, 2))
+      if (t.crenel) c.fx.push({ kind: "brazier", x: t.x, y: t.y + 0.05, z: t.z + 0.6, light: { intensity: 22, distance: 10, dy: 1.4, color: c.lightColor }, cull: 60 });
     const g = kit.build(mats);
 
     // banners with the house sigil on the gatehouse
@@ -654,12 +627,31 @@ export function buildFortresses(map, scene) {
       m.castShadow = true;
       g.add(m);
     }
-    // braziers on crenelated front towers
-    for (const t of tops.slice(0, 2))
-      if (t.crenel) c.fx.push({ kind: "brazier", x: t.x, y: t.y + 0.05, z: t.z + 0.6, light: { intensity: 22, distance: 10, dy: 1.4, color: c.lightColor }, cull: 60 });
+    // build at design size, show it S times larger about (cx, y, cz)
+    g.scale.setScalar(S);
+    g.position.set(cx * (1 - S), y * (1 - S), cz * (1 - S));
     group.add(g);
-    out.push({ house: h, gate: c.gate, bounds: c.bounds, fx: c.fx, y, cx, cz });
+
+    const w = (x, yy, z) => { const [a, b] = xf(x, z); return { x: a, y: y + (yy - y) * S, z: b }; };
+    const fx = c.fx.map((e) => ({
+      ...e, ...w(e.x, e.y, e.z),
+      light: e.light ? { ...e.light, distance: e.light.distance * S, dy: (e.light.dy ?? 0) * S } : e.light,
+    }));
+    const gp = w(c.gate.x, y, c.gate.z);
+    const gate = { x: gp.x, y, z: gp.z, door: xf(cx, c.gate.door)[1], scale: c.gate.scale * S, width: c.gate.width * S };
+    const [X0, Z0] = xf(c.bounds.X0, c.bounds.Z0), [X1, Z1] = xf(c.bounds.X1, c.bounds.Z1);
+    // stores stacked outside the gate, at their own size (not scaled up with the walls)
+    const stores = new ArchKit();
+    const lay = [[-5.2, 1.3, "pBarrel", 0], [-5.9, 1.9, "pBarrel", 0], [-5.0, 2.3, "pCrate", 0.3], [5.3, 1.4, "pCrate", -0.2], [6.1, 1.6, "pCrate", 0.5], [5.6, 2.4, "pBarrel", 0]];
+    for (const [dx, dz, name, yaw] of lay) {
+      const px = gp.x + dx, pz = gp.z + dz;
+      stores.add("props", placed(name, px, y, pz, yaw));
+      markTiles(map, px - 0.35, pz - 0.35, px + 0.35, pz + 0.35);
+    }
+    group.add(stores.build({ props: propsMaterial() }));
+    out.push({ house: h, gate, bounds: { X0, X1, Z0, Z1 }, fx, y, cx, cz });
   }
+  XF = null;
   scene.add(group);
   return { group, list: out };
 }

@@ -34,9 +34,83 @@ const BRIGHT = /* glsl */ `
   }
 `;
 
+// Ambient occlusion, worked out at half size and then smoothed (AO_BLUR) so it is soft rather than speckled.
+const AO = /* glsl */ `
+  varying vec2 vUv;
+  uniform sampler2D tDepth;
+  uniform vec2 dres, res;     // depth (full) resolution, this target's resolution
+  uniform float near, far, tanHalf, aspect, aoRadius;
+
+  float linDepth(float d) {
+    float z = d * 2.0 - 1.0;
+    return (2.0 * near * far) / (far + near - z * (far - near));
+  }
+  float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+
+  // view-space position of a pixel from its depth
+  vec3 viewPos(vec2 uv) {
+    float d = linDepth(texture2D(tDepth, uv).x);
+    return vec3((uv * 2.0 - 1.0) * vec2(tanHalf * aspect, tanHalf) * d, -d);
+  }
+
+  // screen-space ambient occlusion (normal-oriented, Alchemy-style): neighbours within aoRadius world
+  // units that rise above this pixel's surface shade it. Wall feet, the ground round rocks and trees,
+  // creases between stones and the floor under characters darken; flat ground stays clean. The shade is
+  // tinted warm, as if light bounced off the ground (a cheap stand-in for global illumination).
+  float occlusion(vec2 pix, vec3 P, float rot) {
+    vec2 px = 1.0 / dres;
+    vec3 r = viewPos(pix + vec2(px.x, 0.0)) - P, l = P - viewPos(pix - vec2(px.x, 0.0));
+    vec3 u = viewPos(pix + vec2(0.0, px.y)) - P, dn = P - viewPos(pix - vec2(0.0, px.y));
+    vec3 dx = abs(r.z) < abs(l.z) ? r : l;
+    vec3 dy = abs(u.z) < abs(dn.z) ? u : dn;
+    vec3 N = normalize(cross(dx, dy));
+    float d = -P.z;
+    // the radius in pixels that aoRadius world units cover at this depth
+    float rpx = clamp(aoRadius * dres.y / (2.0 * tanHalf * d), 2.0, 48.0);
+    float occ = 0.0;
+    for (int k = 0; k < 14; k++) {
+      float a = float(k) * 2.399 + rot;
+      float rr = rpx * (0.2 + 0.8 * fract(float(k) * 0.618 + rot * 0.1));
+      vec3 S = viewPos(pix + vec2(cos(a), sin(a)) * rr * px);
+      vec3 v = S - P;
+      float vv = dot(v, v);
+      float fall = max(0.0, 1.0 - vv / (aoRadius * aoRadius * 2.25));
+      occ += max(0.0, dot(v, N) - 0.03) / (vv + 0.02) * fall;
+    }
+    return clamp(occ * aoRadius * 1.6 / 14.0, 0.0, 1.0);
+  }
+
+  void main() {
+    vec2 ip = floor(vUv * res);
+    vec2 pix = (floor(vUv * dres) + 0.5) / dres;
+    vec3 P = viewPos(pix);
+    float ao = -P.z < far * 0.98 ? occlusion(pix, P, ign(ip) * 6.283) : 0.0;
+    gl_FragColor = vec4(ao, -P.z, 0.0, 1.0);
+  }
+`;
+
+// A depth-aware blur of the occlusion: neighbours at a very different depth (across an edge) count less.
+const AO_BLUR = /* glsl */ `
+  varying vec2 vUv;
+  uniform sampler2D tSrc;
+  uniform vec2 dir;
+  void main() {
+    vec2 c = texture2D(tSrc, vUv).rg;
+    float sum = c.r, wsum = 1.0;
+    for (int k = -3; k <= 3; k++) {
+      if (k == 0) continue;
+      vec2 s = texture2D(tSrc, vUv + dir * float(k)).rg;
+      float w = exp(-abs(s.g - c.g) * 4.0) * (1.0 - abs(float(k)) / 4.5);
+      sum += s.r * w;
+      wsum += w;
+    }
+    gl_FragColor = vec4(sum / wsum, c.g, 0.0, 1.0);
+  }
+`;
+
 const FINAL = /* glsl */ `
   varying vec2 vUv;
-  uniform sampler2D tScene, tDepth, tBlur, tBloom;
+  uniform sampler2D tScene, tDepth, tBlur, tBloom, tAO;
   uniform vec2 res;           // render resolution
   uniform float ss;           // ambient-occlusion reach scale (render height / 720)
   uniform float near, far, focusDist, focusBand, focusRange, aspect, time, bloomK, dofK, aoK;
@@ -48,36 +122,19 @@ const FINAL = /* glsl */ `
   }
   float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 
-  // screen-space ambient occlusion: neighbours nearer to the camera than this pixel (within reach) shade
-  // it. Creases, wall feet, tree bases and the ground under characters darken; the shade is tinted warm,
-  // as if light bounced off the ground (a cheap stand-in for global illumination).
-  float occlusion(vec2 pix, float d, float rot) {
-    float occ = 0.0;
-    float r = clamp(300.0 / d, 3.0, 16.0); // radius in pixels at 720p, smaller far away
-    for (int k = 0; k < 12; k++) {
-      float a = float(k) * 2.399 + rot;
-      float rr = r * (0.35 + 0.65 * fract(float(k) * 0.618));
-      vec2 o = vec2(cos(a), sin(a)) * rr * ss / res;
-      float n = linDepth(texture2D(tDepth, pix + o).x);
-      float dz = d - n;
-      occ += smoothstep(0.04, 0.35, dz) * smoothstep(2.2, 0.8, dz);
-    }
-    return occ / 12.0;
-  }
-
   void main() {
     vec2 ip = floor(vUv * res);
     vec2 pix = (ip + 0.5) / res;
     vec3 sharp = texture2D(tScene, pix).rgb;
     vec3 blur = texture2D(tBlur, vUv).rgb;
     float dist = linDepth(texture2D(tDepth, pix).x);
-    float ao = dist < far * 0.98 ? occlusion(pix, dist, ign(ip) * 6.283) : 0.0;
-    sharp *= mix(vec3(1.0), vec3(0.5, 0.42, 0.4), ao * aoK);
+    float ao = texture2D(tAO, vUv).r;
+    sharp *= mix(vec3(1.0), vec3(0.42, 0.34, 0.33), min(0.8, ao * aoK));
 
     // depth of field around the focus plane, plus the miniature-look bands at the top and bottom
     float coc = smoothstep(focusBand, focusBand + focusRange, abs(dist - focusDist));
-    coc = max(coc, smoothstep(0.66, 0.98, vUv.y));
-    coc = max(coc, smoothstep(0.24, 0.0, vUv.y) * 0.9);
+    coc = max(coc, smoothstep(0.8, 1.02, vUv.y) * 0.8);
+    coc = max(coc, smoothstep(0.14, -0.02, vUv.y) * 0.6);
     vec3 col = mix(sharp, blur, clamp(coc * dofK, 0.0, 1.0));
 
     col += texture2D(tBloom, vUv).rgb * bloomK;
@@ -96,7 +153,8 @@ const FINAL = /* glsl */ `
     col = col * col * (3.0 - 2.0 * col) * 0.4 + col * 0.6;     // partial S-curve: contrast
     float luma = dot(col, vec3(0.299, 0.587, 0.114));
     col = mix(vec3(luma), col, 1.22);
-    col *= mix(vec3(0.92, 0.95, 1.03), vec3(1.03, 1.0, 0.94), smoothstep(0.1, 0.75, luma));
+    col *= mix(vec3(0.91, 0.93, 1.04), vec3(1.06, 1.0, 0.9), smoothstep(0.1, 0.75, luma));
+    col += vec3(0.012, 0.006, -0.004) * (1.0 - luma);                // warm the darks a touch, like bounced sun
     col = max(col - 0.012, 0.0) * 1.012;
 
     vec2 vc = (vUv - 0.5) * vec2(aspect * 0.7, 1.0);
@@ -122,14 +180,22 @@ export class Post {
 
     this.blurMat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: BLUR, uniforms: { tSrc: { value: null }, dir: { value: new THREE.Vector2() } } });
     this.brightMat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: BRIGHT, uniforms: { tSrc: { value: null }, threshold: { value: 0.9 } } });
+    this.aoMat = new THREE.ShaderMaterial({
+      vertexShader: VERT, fragmentShader: AO,
+      uniforms: {
+        tDepth: { value: null }, dres: { value: new THREE.Vector2() }, res: { value: new THREE.Vector2() },
+        near: { value: 1 }, far: { value: 100 }, tanHalf: { value: 0.18 }, aspect: { value: 1 }, aoRadius: { value: 0.75 },
+      },
+    });
+    this.aoBlurMat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: AO_BLUR, uniforms: { tSrc: { value: null }, dir: { value: new THREE.Vector2() } } });
     this.finalMat = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FINAL,
       uniforms: {
         tScene: { value: null }, tDepth: { value: null }, tBlur: { value: null }, tBloom: { value: null },
-        res: { value: new THREE.Vector2() }, ss: { value: 1 }, near: { value: 1 }, far: { value: 100 },
-        focusDist: { value: 30 }, focusBand: { value: 3 }, focusRange: { value: 14 },
-        aspect: { value: 1 }, time: { value: 0 }, bloomK: { value: 0.8 }, dofK: { value: 1 }, aoK: { value: 0.85 },
+        tAO: { value: null }, res: { value: new THREE.Vector2() }, ss: { value: 1 }, near: { value: 1 }, far: { value: 100 },
+        focusDist: { value: 30 }, focusBand: { value: 8 }, focusRange: { value: 22 },
+        aspect: { value: 1 }, time: { value: 0 }, bloomK: { value: 0.55 }, dofK: { value: 1 }, aoK: { value: 2.2 },
         shaftColor: { value: new THREE.Color("#ffd6a0") },
       },
     });
@@ -154,7 +220,11 @@ export class Post {
       scene,
       halfA: opts(hw, hh, THREE.LinearFilter), halfB: opts(hw, hh, THREE.LinearFilter),
       qA: opts(qw, qh, THREE.LinearFilter), qB: opts(qw, qh, THREE.LinearFilter),
+      aoA: opts(Math.max(1, fw >> 1), Math.max(1, fh >> 1), THREE.LinearFilter),
+      aoB: opts(Math.max(1, fw >> 1), Math.max(1, fh >> 1), THREE.LinearFilter),
     };
+    this.aoMat.uniforms.dres.value.set(fw, fh);
+    this.aoMat.uniforms.res.value.set(this.targets.aoA.width, this.targets.aoA.height);
     this.iw = fw; this.ih = fh;
     this.finalMat.uniforms.res.value.set(fw, fh);
     this.finalMat.uniforms.ss.value = fh / 720;
@@ -191,7 +261,23 @@ export class Post {
     this.pass(this.brightMat, T.qA);
     const bloom = this.blur(T.qA, T.qB, T.qA, T.qA.width, T.qA.height, 3);
 
+    // occlusion at half size, smoothed across and down
+    const a = this.aoMat.uniforms;
+    a.tDepth.value = T.scene.depthTexture;
+    a.near.value = camera.near;
+    a.far.value = camera.far;
+    a.tanHalf.value = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    a.aspect.value = this.iw / this.ih;
+    this.pass(this.aoMat, T.aoA);
+    this.aoBlurMat.uniforms.tSrc.value = T.aoA.texture;
+    this.aoBlurMat.uniforms.dir.value.set(1 / T.aoA.width, 0);
+    this.pass(this.aoBlurMat, T.aoB);
+    this.aoBlurMat.uniforms.tSrc.value = T.aoB.texture;
+    this.aoBlurMat.uniforms.dir.value.set(0, 1 / T.aoA.height);
+    this.pass(this.aoBlurMat, T.aoA);
+
     const u = this.finalMat.uniforms;
+    u.tAO.value = T.aoA.texture;
     u.tScene.value = T.scene.texture;
     u.tDepth.value = T.scene.depthTexture;
     u.tBlur.value = blurred.texture;

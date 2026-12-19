@@ -13,6 +13,7 @@ const KINDS = {
   snowPine: [0.02, true], cypress: [0.02, true], dead: [0.01, true], bush: [0.02, true], vine: [0.02, true],
   scrub: [0.03, true], cactus: [0, true], rock: [0, true], rockPale: [0, true], rockDark: [0, true],
   tuft: [0.06, false], tuftDry: [0.06, false], tuftFrost: [0.05, false],
+  flowers: [0.04, false], stump: [0, true], log: [0, true], fence: [0, true], mushroom: [0, false],
   brush_green: [0.1, true], brush_dry: [0.1, true], brush_frost: [0.08, true], brush_ash: [0.08, true], brush_red: [0.1, true],
 };
 
@@ -59,8 +60,14 @@ export async function loadKit(base = "models/") {
   const kinds = {};
   const cliffs = [];
   const bridge = { deck: [], rail: [], post: [], pile: [] };
+  const castle = {}; // the castle pieces: cMerlon, cWindow, ..., pThrone, pBed, ...
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
+    const cm = o.name.match(/^([cp][A-Z][A-Za-z]*?)\.?\d+$/);
+    if (cm) {
+      (castle[cm[1]] ??= []).push(o.geometry);
+      return;
+    }
     const b = o.name.match(/^bridge(Deck|Rail|Post|Pile)/);
     if (b) {
       bridge[b[1].toLowerCase()].push(o.geometry);
@@ -79,5 +86,5 @@ export async function loadKit(base = "models/") {
     (kinds[kind] ??= []).push({ name: o.name, geo, sway: conf[0], shadow: conf[1] });
   });
   for (const k of Object.keys(KINDS)) if (!kinds[k]) console.warn("kit: missing", k);
-  return { atlas, ground, kinds, cliffs, bridge };
+  return { atlas, ground, kinds, cliffs, bridge, castle };
 }
