@@ -59,8 +59,14 @@ export async function loadKit(base = "models/") {
   const kinds = {};
   const cliffs = [];
   const bridge = { deck: [], rail: [], post: [], pile: [] };
+  const castle = {}; // the castle pieces: cMerlon, cWindow, ..., pThrone, pBed, ...
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
+    const cm = o.name.match(/^([cp][A-Z][A-Za-z]*?)\.?\d+$/);
+    if (cm) {
+      (castle[cm[1]] ??= []).push(o.geometry);
+      return;
+    }
     const b = o.name.match(/^bridge(Deck|Rail|Post|Pile)/);
     if (b) {
       bridge[b[1].toLowerCase()].push(o.geometry);
@@ -79,5 +85,5 @@ export async function loadKit(base = "models/") {
     (kinds[kind] ??= []).push({ name: o.name, geo, sway: conf[0], shadow: conf[1] });
   });
   for (const k of Object.keys(KINDS)) if (!kinds[k]) console.warn("kit: missing", k);
-  return { atlas, ground, kinds, cliffs, bridge };
+  return { atlas, ground, kinds, cliffs, bridge, castle };
 }

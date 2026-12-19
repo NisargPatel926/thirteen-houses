@@ -64,8 +64,8 @@ export const ROADS = [
 
 // The wolf mesa House Mars stands on, in tiles, and the ramp down from its gate.
 const mars = HOUSES.find((h) => h.id === "mars");
-export const MESA = { cx: Math.round(mars.u * W), cz: Math.round(mars.v * H), rx: 24, rz: 12, h: 4 };
-export const RAMP = { x0: MESA.cx - 3, x1: MESA.cx + 3, z0: MESA.cz + 10, z1: MESA.cz + 16 };
+export const MESA = { cx: Math.round(mars.u * W), cz: Math.round(mars.v * H), rx: 32, rz: 19, h: 4 };
+export const RAMP = { x0: MESA.cx - 3, x1: MESA.cx + 3, z0: MESA.cz + 17, z1: MESA.cz + 23 };
 
 // Small mountain ranges to cross between the houses: [u, v, ru, rv, peak]
 const RANGES = [

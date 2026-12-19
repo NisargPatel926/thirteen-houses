@@ -11,6 +11,7 @@ import { Gates } from "./world/gates.js";
 import { buildFlora } from "./world/flora.js";
 import { loadKit } from "./world/kit.js";
 import { loadBuildMats } from "./world/buildMats.js";
+import { setArchModules } from "./world/archKit.js";
 import { FxLayer } from "./render/fxLayer.js";
 import { Post } from "./render/post.js";
 import { Motes } from "./render/motes.js";
@@ -59,6 +60,8 @@ const SUN_OFFSET = new THREE.Vector3(-46, 40, 10); // about 40 degrees up: long,
 // --- world
 const map = buildHeightmap();
 await loadBuildMats();
+const kit = await loadKit();
+setArchModules(kit);
 const castle = buildCastle(map, scene);
 const forts = buildFortresses(map, scene);
 // sound: everything is synthesised; the browser lets it start on the first key or click
@@ -69,12 +72,11 @@ window.addEventListener("keydown", unlockSound);
 window.addEventListener("pointerdown", unlockSound);
 // every castle gate swings open when someone walks up to it
 const gates = new Gates(scene);
-gates.add(castle.gate.x, castle.gate.y, castle.gate.door, castle.gate.scale, "mars");
-for (const f of forts.list) gates.add(f.gate.x, f.gate.y, f.gate.door, f.gate.scale, f.house.id);
+gates.add(castle.gate.x, castle.gate.y, castle.gate.door, castle.gate.scale, "mars", castle.gate.width);
+for (const f of forts.list) gates.add(f.gate.x, f.gate.y, f.gate.door, f.gate.scale, f.house.id, f.gate.width);
  // the terrain is painted in its shader
 const water = buildWater(map);
 scene.add(water);
-const kit = await loadKit();
 buildBridges(map, scene, kit);
 const flora = buildFlora(map, scene, kit, ZOOM);
 const chunks = new ChunkStreamer(map, kit.ground, scene, flora, ZOOM, kit.cliffs, YAW);
@@ -86,8 +88,7 @@ const motes = new Motes(scene);
 for (const t of castle.towerTops) {
   if (t.big) fx.add("brazier", t.x, t.y + 0.05, t.z + 0.6, { light: { intensity: 40, distance: 12, dy: 1.6 }, cull: 60 });
 }
-fx.add("torch", castle.gate.x - 1.25, castle.gate.y + 1.6, castle.gate.z + 0.05, { light: { intensity: 10, distance: 6, dy: 0.6 } });
-fx.add("torch", castle.gate.x + 1.25, castle.gate.y + 1.6, castle.gate.z + 0.05, { light: { intensity: 10, distance: 6, dy: 0.6 } });
+for (const e of castle.fx) fx.add(e.kind, e.x, e.y, e.z, { light: e.light ?? undefined, cull: e.cull ?? 40 });
 fx.add("campfire", castle.courtyard.x + 3, castle.courtyard.y, castle.courtyard.z, { light: { intensity: 24, distance: 9, dy: 0.8 } });
 fx.addMover("bird", castle.gate.x, castle.gate.y + 9, castle.gate.z - 4, 9, 0.35, { cull: 60 });
 fx.addMover("bird", castle.gate.x + 6, castle.gate.y + 11, castle.gate.z - 2, 12, 0.27, { phase: 2, cull: 60 });
@@ -109,7 +110,7 @@ const player = new Player(scene, map, pitch, spawn);
 player.yaw = YAW;
 // guards at every gate, and townsfolk in each house's livery walking in and out
 const folk = new Townsfolk(scene, map, pitch, [
-  { house: HOUSES.find((h) => h.id === "mars"), gate: castle.gate },
+  { house: HOUSES.find((h) => h.id === "mars"), gate: castle.gate, people: castle.people },
   ...forts.list.map((f) => ({ house: f.house, gate: f.gate })),
 ]);
 player.stats = window.claude?.hot?.data?.stats;
@@ -260,6 +261,8 @@ function frame() {
   sun.target.position.set(sx, 0, sz);
   sun.position.set(sx + SUN_OFFSET.x, SUN_OFFSET.y, sz + SUN_OFFSET.z);
 
+  // inside the keep, its roof and upper walls lift away
+  castle.keep.setInside(!battle.showing && castle.keep.contains(player.pos.x, player.pos.z));
   water.userData.uniforms.time.value = time;
   chunks.update(player.pos.x, player.pos.z);
   folk.update(dt, player.pos);

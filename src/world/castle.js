@@ -1,73 +1,27 @@
-// Castra Martis: House Mars's keep on the wolf mesa. A walled court, a stepped keep, a gatehouse facing
-// the valley, and two great round towers flanking the front wall, braziers burning on their tops.
+// Castra Martis: House Mars's castle on the wolf mesa, and the one you can walk into.
+//
+// A curtain wall with a corbelled parapet, buttresses and arrow slits; a gatehouse of two square towers
+// facing the valley; the great round towers Phobos and Deimos flanking the front, braziers on their tops;
+// two back towers under red cones; a courtyard with a well, training dummies and stores.
+//
+// At the back stands the keep, with rooms inside: the throne room down the middle (pillars, a red carpet,
+// the wolf throne on its dais, braziers and banners), barracks and an armoury in the west wing, the
+// feast hall and the war room in the east. When Kael steps through its door the roof and the upper walls
+// lift away (castle.keep.setInside) so the rooms can be seen from above, the way a diorama is opened.
+//
+// Everything is laid out on whole tiles, because walking is blocked tile by tile.
 
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { MESA, flatten, markSolid, clearSolid, T } from "./heightmap.js";
 import { Pix, pixelTexture, STONES } from "./textures.js";
-import { buildMaterial } from "./buildMats.js";
 import { drawSigil } from "../ui/sigils.js";
 import { PX } from "../config.js";
+import {
+  ArchKit, stoneMaterial, buildMaterial, propsMaterial, bbox, placed, parapet, ringParapet, drum, disc,
+  windowsAlong, buttresses, prism, cone,
+} from "./archKit.js";
 
-// Box with world-scaled UVs so stone courses keep one size everywhere (texture covers `tw` units).
-export function box(w, h, d, x, y, z, tw = 2) {
-  const g = new THREE.BoxGeometry(w, h, d);
-  const uv = g.attributes.uv, n = g.attributes.normal;
-  for (let k = 0; k < uv.count; k++) {
-    const nx = Math.abs(n.getX(k)), ny = Math.abs(n.getY(k));
-    const su = nx > 0.5 ? d : w, sv = ny > 0.5 ? d : h;
-    uv.setXY(k, (uv.getX(k) * su) / tw, (uv.getY(k) * sv) / tw);
-  }
-  g.translate(x, y + h / 2, z);
-  return g;
-}
-
-export function cylinder(r, h, x, y, z, seg = 14, tw = 2) {
-  const g = new THREE.CylinderGeometry(r, r, h, seg, 1, true);
-  const uv = g.attributes.uv;
-  for (let k = 0; k < uv.count; k++) uv.setXY(k, (uv.getX(k) * 2 * Math.PI * r) / tw, (uv.getY(k) * h) / tw);
-  g.translate(x, y + h / 2, z);
-  return g;
-}
-
-export function disc(r, x, y, z, seg = 14) {
-  const g = new THREE.CircleGeometry(r, seg);
-  g.rotateX(-Math.PI / 2);
-  const uv = g.attributes.uv;
-  for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * r, uv.getY(k) * r);
-  g.translate(x, y, z);
-  return g;
-}
-
-// merlons along a straight wall top
-export function crenels(x0, z0, x1, z1, y, thick = 0.5, size = 0.5, gap = 0.5) {
-  const out = [];
-  const len = Math.hypot(x1 - x0, z1 - z0);
-  const n = Math.floor(len / (size + gap));
-  const dx = (x1 - x0) / len, dz = (z1 - z0) / len;
-  for (let k = 0; k <= n; k++) {
-    const t = k * (size + gap) + size / 2;
-    if (t > len) break;
-    const x = x0 + dx * t, z = z0 + dz * t;
-    const horizontal = Math.abs(dx) > Math.abs(dz);
-    out.push(box(horizontal ? size : thick, 0.5, horizontal ? thick : size, x, y, z));
-  }
-  return out;
-}
-
-export function ringCrenels(cx, cz, r, y, count = 12) {
-  const out = [];
-  for (let k = 0; k < count; k++) {
-    const a = (k / count) * Math.PI * 2;
-    const g = box(0.55, 0.55, 0.45, 0, 0, 0);
-    g.rotateY(-a);
-    g.translate(cx + Math.cos(a) * (r - 0.22), y, cz + Math.sin(a) * (r - 0.22));
-    out.push(g);
-  }
-  return out;
-}
-
-// A hanging banner with the wolf: plane sprite with its own pixel texture.
+// A hanging banner with the house sigil: a plane with its own pixel texture.
 export function bannerTexture(color, dark, sigil = "wolf") {
   const p = new Pix(14, 30);
   for (let y = 0; y < 30; y++)
@@ -83,139 +37,325 @@ export function bannerTexture(color, dark, sigil = "wolf") {
   return pixelTexture(p.flush());
 }
 
+const OUT = { n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0] };
+
+/** A red carpet with a gold border, as a canvas texture. */
+function carpetTexture() {
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 256;
+  const g = c.getContext("2d");
+  g.fillStyle = "#7a1418";
+  g.fillRect(0, 0, 64, 256);
+  g.fillStyle = "#c89a34";
+  g.fillRect(4, 0, 4, 256);
+  g.fillRect(56, 0, 4, 256);
+  g.fillStyle = "#5a0e12";
+  for (let y = 16; y < 256; y += 32) {
+    g.beginPath();
+    g.moveTo(32, y - 9); g.lineTo(42, y); g.lineTo(32, y + 9); g.lineTo(22, y);
+    g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
 export function buildCastle(map, scene) {
-  const top = MESA.h;
+  const y = MESA.h;
   const cx = MESA.cx, cz = MESA.cz;
-  // footprint
-  const X0 = cx - 11, X1 = cx + 11, Z0 = cz - 7, Z1 = cz + 6;
-  flatten(map, X0 - 2, Z0 - 2, X1 + 2, Z1 + 2, top, T.SOIL);
-  flatten(map, X0 + 1, Z0 + 1, X1 - 1, Z1 - 1, top, T.PAVE);
-  // the approach in front of the gate
-  flatten(map, cx - 3, Z1, cx + 2, Z1 + 3, top, T.PAVE);
+  const X0 = cx - 16, X1 = cx + 16, Z0 = cz - 13, Z1 = cz + 9;
+  flatten(map, X0 - 1, Z0 - 1, X1 + 1, Z1 + 1, y, T.SOIL);
+  flatten(map, X0 + 1, Z0 + 1, X1 - 1, Z1 - 1, y, T.PAVE);
+  flatten(map, cx - 3, Z1, cx + 2, Z1 + 3, y, T.PAVE);
 
-  const wallH = 3.2, wallT = 1;
-  const walls = [], tops = [], roofs = [], woods = [];
+  const kit = new ArchKit(); // always shown
+  const full = new ArchKit(); // the keep's roof and upper walls, lifted away when Kael is inside
+  const cut = new ArchKit(); // the keep's walls cut low, shown instead
+  const props = new ArchKit(); // furniture and courtyard things (their own colours)
+  const fx = [];
+  const people = [];
+  const solid = (x0, z0, x1, z1) => markSolid(map, x0, z0, x1, z1);
+  const prop = (name, x, z, yaw = 0, s = 1, yy = y) => props.add("props", placed(name, x, yy, z, yaw, s));
 
-  // curtain walls (front wall split for the gate)
-  walls.push(box(X1 - X0, wallH, wallT, cx, top, Z0 + 0.5));
-  walls.push(box(wallT, wallH, Z1 - Z0, X0 + 0.5, top, (Z0 + Z1) / 2));
-  walls.push(box(wallT, wallH, Z1 - Z0, X1 - 0.5, top, (Z0 + Z1) / 2));
+  // ---- curtain wall -------------------------------------------------------------------------------------
+  const wallH = 4.6;
   const gateHalf = 1.5;
-  walls.push(box(cx - gateHalf - X0, wallH, wallT, (X0 + cx - gateHalf) / 2, top, Z1 - 0.5));
-  walls.push(box(X1 - (cx + gateHalf), wallH, wallT, (X1 + cx + gateHalf) / 2, top, Z1 - 0.5));
-  // walkway tops and battlements
-  tops.push(box(X1 - X0, 0.12, wallT, cx, top + wallH, Z0 + 0.5, 1));
-  tops.push(box(wallT, 0.12, Z1 - Z0, X0 + 0.5, top + wallH, (Z0 + Z1) / 2, 1));
-  tops.push(box(wallT, 0.12, Z1 - Z0, X1 - 0.5, top + wallH, (Z0 + Z1) / 2, 1));
-  walls.push(...crenels(X0, Z0 + 0.2, X1, Z0 + 0.2, top + wallH, 0.4));
-  walls.push(...crenels(X0 + 0.2, Z0, X0 + 0.2, Z1, top + wallH, 0.4));
-  walls.push(...crenels(X1 - 0.2, Z0, X1 - 0.2, Z1, top + wallH, 0.4));
-  walls.push(...crenels(X0, Z1 - 0.2, cx - 2.6, Z1 - 0.2, top + wallH, 0.4));
-  walls.push(...crenels(cx + 2.6, Z1 - 0.2, X1, Z1 - 0.2, top + wallH, 0.4));
-  tops.push(box(cx - gateHalf - X0, 0.12, wallT, (X0 + cx - gateHalf) / 2, top + wallH, Z1 - 0.5, 1));
-  tops.push(box(X1 - (cx + gateHalf), 0.12, wallT, (X1 + cx + gateHalf) / 2, top + wallH, Z1 - 0.5, 1));
-
-  // gatehouse: two short square towers either side of the arch, joined by a bridge of stone above it
-  const gh = 4.6;
-  walls.push(box(1.6, gh, 2, cx - 2.3, top, Z1 - 0.3));
-  walls.push(box(1.6, gh, 2, cx + 2.3, top, Z1 - 0.3));
-  walls.push(box(3, gh - 3, 2, cx, top + 3, Z1 - 0.3));
-  tops.push(box(6.2, 0.12, 2, cx, top + gh, Z1 - 0.3, 1));
-  walls.push(...crenels(cx - 3.1, Z1 + 0.55, cx + 3.1, Z1 + 0.55, top + gh, 0.4));
-
-  // keep: two stepped blocks at the back of the court, with a pitched roof on the upper one
-  const kx0 = cx - 5, kx1 = cx + 5, kz0 = Z0 + 1, kz1 = Z0 + 6;
-  walls.push(box(kx1 - kx0, 5, kz1 - kz0, cx, top, (kz0 + kz1) / 2));
-  tops.push(box(kx1 - kx0, 0.12, kz1 - kz0, cx, top + 5, (kz0 + kz1) / 2, 1));
-  walls.push(...crenels(kx0, kz1 - 0.2, kx1, kz1 - 0.2, top + 5, 0.4));
-  walls.push(...crenels(kx0 + 0.2, kz0, kx0 + 0.2, kz1, top + 5, 0.4));
-  walls.push(...crenels(kx1 - 0.2, kz0, kx1 - 0.2, kz1, top + 5, 0.4));
-  walls.push(box(6, 2.6, 3.4, cx, top + 5, kz0 + 2));
-  // pitched roof (a prism)
-  {
-    const g = new THREE.CylinderGeometry(2.4, 2.4, 6.8, 3, 1);
-    g.rotateZ(Math.PI / 2);
-    g.rotateX(Math.PI / 2 + Math.PI);
-    g.scale(1, 0.75, 1);
-    const uv = g.attributes.uv;
-    for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 5, uv.getY(k) * 6.8);
-    g.translate(cx, top + 7.6 + 0.6, kz0 + 2);
-    roofs.push(g);
-  }
-  // keep door
-  woods.push(box(1.6, 2.2, 0.15, cx, top, kz1 + 0.05, 1));
-
-  // the two great towers that flank the front wall
-  const towers = [
-    { x: X0 + 0.5, z: Z1 - 0.5, r: 2.4, h: 8.5, name: "Phobos Tower" },
-    { x: X1 - 0.5, z: Z1 - 0.5, r: 2.4, h: 8.5, name: "Deimos Tower" },
-    { x: X0 + 0.5, z: Z0 + 0.5, r: 1.6, h: 5.5 },
-    { x: X1 - 0.5, z: Z0 + 0.5, r: 1.6, h: 5.5 },
+  const runs = [
+    // [x0, z0, x1, z1, outward]
+    [X0, Z0, X1, Z0 + 1, "n"],
+    [X0, Z0, X0 + 1, Z1, "w"],
+    [X1 - 1, Z0, X1, Z1, "e"],
+    [X0, Z1 - 1, cx - gateHalf - 1.6, Z1, "s"],
+    [cx + gateHalf + 1.6, Z1 - 1, X1, Z1, "s"],
   ];
-  const towerTops = [];
-  for (const t of towers) {
-    walls.push(cylinder(t.r, t.h, t.x, top, t.z));
-    // a corbelled ring that juts out under the battlements
-    walls.push(cylinder(t.r + 0.25, 0.6, t.x, top + t.h - 0.6, t.z));
-    tops.push(disc(t.r + 0.25, t.x, top + t.h, t.z));
-    walls.push(...ringCrenels(t.x, t.z, t.r + 0.25, top + t.h, t.r > 2 ? 14 : 10));
-    // arrow slits
-    for (let s = 0; s < 2; s++) {
-      const g = box(0.25, 0.9, 0.1, t.x, top + 2 + s * 2.8, t.z + t.r + 0.01, 1);
-      woods.push(g);
-    }
-    towerTops.push({ x: t.x, y: top + t.h, z: t.z, big: t.r > 2, name: t.name });
+  for (const [x0, z0, x1, z1, o] of runs) {
+    const w = x1 - x0, d = z1 - z0;
+    kit.add("stone", bbox(w, wallH, d, (x0 + x1) / 2, y, (z0 + z1) / 2, 0.08));
+    // a battered plinth along the foot, outside
+    const [ox, oz] = OUT[o];
+    kit.add("stone", bbox(w + Math.abs(ox) * 0.5, 0.8, d + Math.abs(oz) * 0.5, (x0 + x1) / 2 + ox * 0.25, y, (z0 + z1) / 2 + oz * 0.25, 0.12));
+    // the parapet on the outer edge, carried on corbels
+    const ex0 = o === "e" ? x1 : x0, ez0 = o === "s" ? z1 : z0;
+    const along = ox === 0;
+    const px0 = along ? x0 : ex0, pz0 = along ? ez0 : z0, px1 = along ? x1 : ex0, pz1 = along ? ez0 : z1;
+    const inset = 0.2;
+    parapet(kit, px0 - ox * inset, pz0 - oz * inset, px1 - ox * inset, pz1 - oz * inset, y + wallH, OUT[o], { corbels: true });
+    // a string course under the parapet
+    kit.add("stone", bbox(w + Math.abs(ox) * 0.3, 0.18, d + Math.abs(oz) * 0.3, (x0 + x1) / 2 + ox * 0.15, y + wallH - 0.85, (z0 + z1) / 2 + oz * 0.15, 0.05));
+    // arrow slits and buttresses on the outer face
+    const fx0 = along ? x0 : ex0 + ox * 0.01, fz0 = along ? ez0 + oz * 0.01 : z0, fx1 = along ? x1 : ex0 + ox * 0.01, fz1 = along ? ez0 + oz * 0.01 : z1;
+    windowsAlong(kit, fx0, fz0, fx1, fz1, y + 1.9, OUT[o], { step: 3.2, name: "cSlit", scale: 1.2 });
+    if (o !== "s") buttresses(kit, fx0, fz0, fx1, fz1, y, wallH - 1.2, OUT[o], 5.3);
+    solid(x0, z0, x1, z1);
   }
 
+  // ---- gatehouse: two square towers, a lintel block with machicolations, the gate under an arch -------------
+  const gh = 7.4;
+  for (const side of [-1, 1]) {
+    const tx = cx + side * (gateHalf + 1.6);
+    kit.add("stone", bbox(3.2, gh, 3.4, tx, y, Z1 - 0.2, 0.1));
+    kit.add("stone", bbox(3.5, 0.9, 3.7, tx, y, Z1 - 0.2, 0.14));
+    parapet(kit, tx - 1.6, Z1 + 1.3, tx + 1.6, Z1 + 1.3, y + gh, OUT.s, { corbels: true });
+    parapet(kit, tx + side * 1.4, Z1 - 1.9, tx + side * 1.4, Z1 + 1.5, y + gh, side < 0 ? OUT.w : OUT.e, { corbels: true });
+    kit.add("stone", placed("cSlit", tx, y + 3.4, Z1 + 1.5, 0, 1.3));
+    solid(tx - 1.6, Z1 - 1.9, tx + 1.6, Z1 + 1.5);
+  }
+  kit.add("stone", bbox(2 * gateHalf + 0.2, gh - 4.7, 3.4, cx, y + 4.7, Z1 - 0.2, 0.08));
+  parapet(kit, cx - gateHalf, Z1 + 1.3, cx + gateHalf, Z1 + 1.3, y + gh, OUT.s, { corbels: true });
+  kit.add("stone", placed("cDoorway", cx, y, Z1 + 1.5, 0, [1.78, 1.78, 1]));
+  clearSolid(map, cx - gateHalf, Z1 - 2, cx + gateHalf, Z1 + 2);
+  const gate = { x: cx, y, z: Z1 + 1.52, door: Z1 + 1.48, scale: 1.45, width: 2.8 };
+  fx.push({ kind: "torch", x: cx - 2.2, y: y + 2.4, z: Z1 + 1.7, light: { intensity: 10, distance: 7, dy: 0.6 } });
+  fx.push({ kind: "torch", x: cx + 2.2, y: y + 2.4, z: Z1 + 1.7, light: { intensity: 10, distance: 7, dy: 0.6 } });
+
+  // ---- towers ---------------------------------------------------------------------------------------------
+  const towerTops = [];
+  const roundTower = (tx, tz, r, h, roof, name) => {
+    kit.add("stone", drum(r, h, tx, y, tz, 32));
+    kit.add("stone", drum(r + 0.3, 1.0, tx, y, tz, 32)); // the batter at its foot
+    kit.add("stone", drum(r + 0.32, 0.4, tx, y + h - 0.5, tz, 32)); // the parapet's footing, on corbels
+    kit.add("stone", disc(r + 0.32, tx, y + h - 0.1, tz, 32));
+    ringParapet(kit, tx, tz, r + 0.32, y + h - 0.1);
+    for (let k = 0; k < Math.floor((h - 2.5) / 3); k++)
+      for (const a of [0.2, 1.2]) kit.add("stone", placed("cSlit", tx + Math.sin(a) * r, y + 2 + k * 3, tz + Math.cos(a) * r, a, 1.2));
+    if (roof) {
+      kit.add("roof", cone(r + 0.15, r * 1.9, tx, y + h - 0.1, tz, 32));
+      kit.add("accent", bbox(0.14, 0.9, 0.14, tx, y + h - 0.1 + r * 1.9 - 0.1, tz, 0.03));
+    }
+    solid(tx - r, tz - r, tx + r, tz + r);
+    towerTops.push({ x: tx, y: y + h - 0.1, z: tz, big: !roof, name });
+  };
+  roundTower(X0 + 0.5, Z1 - 0.5, 3.2, 11.5, false, "Phobos Tower");
+  roundTower(X1 - 0.5, Z1 - 0.5, 3.2, 11.5, false, "Deimos Tower");
+  roundTower(X0 + 0.5, Z0 + 0.5, 2.4, 9, true);
+  roundTower(X1 - 0.5, Z0 + 0.5, 2.4, 9, true);
+
+  // ---- the keep ----------------------------------------------------------------------------------------------
+  const K = { x0: cx - 11, x1: cx + 11, z0: Z0 + 1, z1: Z0 + 14 };
+  const I = { x0: K.x0 + 1, x1: K.x1 - 1, z0: K.z0 + 1, z1: K.z1 - 1 }; // the floor inside
+  const keepH = 7.2, cutH = 1.5, inH = 1.3;
+  const door = [cx - 1, cx + 1];
+  // outer walls, as [x0, z0, x1, z1, outward, doorway gap or null]
+  const kwalls = [
+    [K.x0, K.z0, K.x1, K.z0 + 1, "n", null],
+    [K.x0, K.z0, K.x0 + 1, K.z1, "w", null],
+    [K.x1 - 1, K.z0, K.x1, K.z1, "e", null],
+    [K.x0, K.z1 - 1, K.x1, K.z1, "s", door],
+  ];
+  for (const [x0, z0, x1, z1, o, gap] of kwalls) {
+    const pieces = gap ? [[x0, gap[0]], [gap[1], x1]] : [[x0, x1]];
+    for (const [a, b] of pieces) {
+      const isX = o === "n" || o === "s";
+      const [px0, px1, pz0, pz1] = isX ? [a, b, z0, z1] : [x0, x1, a === x0 ? z0 : a, b === x1 ? z1 : b];
+      const w = isX ? px1 - px0 : x1 - x0, d = isX ? z1 - z0 : z1 - z0;
+      const mx = isX ? (px0 + px1) / 2 : (x0 + x1) / 2, mz = (z0 + z1) / 2;
+      full.add("stone", bbox(w - 0.1, keepH, d - 0.25, mx, y, mz, 0.08));
+      cut.add("stone", bbox(w - 0.1, cutH, d - 0.25, mx, y, mz, 0.08));
+      solid(isX ? px0 : x0, z0, isX ? px1 : x1, z1);
+    }
+    const [ox, oz] = OUT[o];
+    // the outer face: windows high up, buttresses, a plinth
+    const ex = o === "e" ? x1 - 0.12 : x0 + 0.12, ez = o === "s" ? z1 - 0.12 : z0 + 0.12;
+    const fx0 = ox === 0 ? x0 + 1 : ex, fz0 = ox === 0 ? ez : z0 + 1, fx1 = ox === 0 ? x1 - 1 : ex, fz1 = ox === 0 ? ez : z1 - 1;
+    windowsAlong(full, fx0, fz0, fx1, fz1, y + 3.6, OUT[o], { step: 3.4, scale: 1.25, skip: (x) => o === "s" && Math.abs(x - cx) < 2.5 });
+    if (o !== "s") buttresses(full, fx0, fz0, fx1, fz1, y, keepH - 1.4, OUT[o], 4.4);
+    full.add("stone", bbox(Math.abs(fx1 - fx0) + (ox ? 0.4 : 2), 0.18, Math.abs(fz1 - fz0) + (oz ? 0.4 : 2), (fx0 + fx1) / 2 + ox * 0.1, y + keepH - 0.3, (fz0 + fz1) / 2 + oz * 0.1, 0.05));
+  }
+  full.add("stone", placed("cDoorway", cx, y, K.z1 - 0.1, 0, [1.2, 1.2, 1]));
+  // the roof: a long pitched roof, its gables in stone, and two corner turrets on the front
+  {
+    const [r, g] = prism(K.x0, K.x1, K.z0, K.z1, y + keepH, 4.2, "x", 0.5);
+    full.add("roof", r);
+    full.add("stone", g);
+    // (on the corners, standing out into the courtyard, never into the rooms)
+    for (const tx of [K.x0 - 0.2, K.x1 + 0.2]) {
+      const tz = K.z1 + 0.2, r = 1.15;
+      full.add("stone", drum(r, keepH + 2.6, tx, y, tz, 24));
+      cut.add("stone", drum(r, cutH, tx, y, tz, 24));
+      full.add("stone", drum(r + 0.12, 0.35, tx, y + keepH + 2.3, tz, 24));
+      full.add("roof", cone(r + 0.28, 3.0, tx, y + keepH + 2.6, tz, 24));
+      full.add("accent", bbox(0.12, 0.8, 0.12, tx, y + keepH + 5.5, tz, 0.03));
+      full.add("stone", placed("cSlit", tx + Math.sin(0.7) * r, y + 3.2, tz + Math.cos(0.7) * r, 0.7, 1.1));
+      solid(tx - r, tz - r, tx + r, tz + r);
+    }
+  }
+
+  // ---- inside the keep ---------------------------------------------------------------------------------------
+  // floors: flagstones in the throne room (the stone material's top), planks in the wings
+  kit.add("stone", bbox(I.x1 - I.x0 + 0.2, 0.06, I.z1 - I.z0 + 0.2, cx, y, (I.z0 + I.z1) / 2, 0.02));
+  const plank = (x0, z0, x1, z1) => {
+    const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, y + 0.075, (z0 + z1) / 2);
+    const uv = g.attributes.uv;
+    for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * (x1 - x0), uv.getY(k) * (z1 - z0));
+    kit.add("wood", g);
+  };
+  plank(I.x0, I.z0, cx - 4.4, I.z1);
+  plank(cx + 4.4, I.z0, I.x1, I.z1);
+  // inner walls, cut low so the rooms read from above, with doorways
+  const inner = (x0, z0, x1, z1) => {
+    kit.add("stone", bbox(x1 - x0 - 0.2, inH, z1 - z0 - 0.3, (x0 + x1) / 2, y, (z0 + z1) / 2, 0.06));
+    solid(x0, z0, x1, z1);
+  };
+  const sideDoor = [I.z1 - 3, I.z1 - 1]; // from the throne room into the south rooms
+  const midZ = I.z0 + 5; // the wall between each wing's north and south rooms
+  for (const s of [-1, 1]) {
+    const wx = s < 0 ? cx - 5 : cx + 4; // a tile-wide wall
+    inner(wx, I.z0, wx + 1, sideDoor[0]);
+    inner(wx, sideDoor[1], wx + 1, I.z1);
+    const a = s < 0 ? I.x0 : cx + 5, b = s < 0 ? cx - 5 : I.x1;
+    const d0 = s < 0 ? cx - 8 : cx + 6; // the doorway in the middle wall
+    inner(a, midZ, d0, midZ + 1);
+    inner(d0 + 2, midZ, b, midZ + 1);
+  }
+  // the throne room: carpet, pillars, the dais and the throne, braziers and banners
+  {
+    const g = new THREE.PlaneGeometry(2, I.z1 - I.z0 - 2.6).rotateX(-Math.PI / 2).translate(cx, y + 0.08, (I.z0 + 2.6 + I.z1) / 2);
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: carpetTexture() }));
+    m.receiveShadow = true;
+    kit.extra = [m];
+    for (const s of [-1, 1])
+      for (const z of [I.z0 + 3.5, I.z0 + 6.5, I.z0 + 9.5]) {
+        kit.add("stone", placed("cPillar", cx + s * 3.5, y, z, 0, [1, 1.15, 1]));
+        solid(cx + s * 3.5 - 0.5, z - 0.5, cx + s * 3.5 + 0.5, z + 0.5);
+      }
+    kit.add("stone", bbox(5.2, 0.32, 2.6, cx, y, I.z0 + 1.3, 0.06));
+    kit.add("stone", bbox(4.0, 0.3, 1.9, cx, y + 0.32, I.z0 + 1.05, 0.06));
+    prop("pThrone", cx, I.z0 + 1.0, 0, 1.15, y + 0.62);
+    solid(cx - 2, I.z0, cx + 2, I.z0 + 2);
+    for (const s of [-1, 1]) {
+      fx.push({ kind: "brazier", x: cx + s * 2.6, y: y + 0.08, z: I.z0 + 2.9, light: { intensity: 16, distance: 8, dy: 0.8 }, cull: 40 });
+      solid(cx + s * 2.6 - 0.4, I.z0 + 2.5, cx + s * 2.6 + 0.4, I.z0 + 3.3);
+    }
+    people.push({ kind: "guard", x: cx - 1.6, z: I.z0 + 4.2, face: 0 }, { kind: "guard", x: cx + 1.6, z: I.z0 + 4.2, face: 0 });
+    people.push({ kind: "noble", x: cx + 1.2, z: I.z0 + 2.4, face: 0.4 });
+  }
+  // west wing: barracks to the south, the armoury to the north
+  {
+    const x0 = I.x0, x1 = cx - 5;
+    for (const z of [midZ + 2.1, midZ + 4.4]) {
+      prop("pBed", x0 + 0.75, z, 0);
+      solid(x0, z - 1.05, x0 + 1.5, z + 1.05);
+    }
+    prop("pCrate", x1 - 0.6, I.z1 - 0.5, 0.3);
+    prop("pBarrel", x1 - 1.4, I.z1 - 0.5);
+    solid(x1 - 2, I.z1 - 1, x1, I.z1);
+    prop("pRack", (x0 + x1) / 2, I.z0 + 0.35, 0, 1);
+    prop("pRack", x0 + 0.35, I.z0 + 3, Math.PI / 2, 1);
+    solid(x0, I.z0, x1, I.z0 + 1);
+    solid(x0, I.z0, x0 + 1, I.z0 + 4);
+    for (const [bx, bz] of [[x1 - 0.6, I.z0 + 3.4], [x1 - 1.4, I.z0 + 3.6], [x1 - 0.7, I.z0 + 2.6]]) prop("pBarrel", bx, bz);
+    solid(x1 - 2, I.z0 + 2, x1, I.z0 + 4);
+    people.push({ kind: "guard", x: x0 + 2.5, z: midZ + 3.4, face: -1.2 });
+  }
+  // east wing: the feast hall to the south, the war room to the north
+  {
+    const x0 = cx + 5, x1 = I.x1, mx = (x0 + x1) / 2;
+    prop("pFeast", mx, midZ + 3.2, 0, [0.85, 1, 1]);
+    prop("pBench", mx, midZ + 2.25, 0, [0.85, 1, 1]);
+    prop("pBench", mx, midZ + 4.15, 0, [0.85, 1, 1]);
+    solid(x0 + 1, midZ + 2, x1 - 1, midZ + 5);
+    prop("pMapTable", mx, I.z0 + 2.4);
+    solid(mx - 1, I.z0 + 1, mx + 1, I.z0 + 4);
+    fx.push({ kind: "brazier", x: x1 - 0.6, y: y + 0.08, z: I.z0 + 0.6, light: { intensity: 12, distance: 7, dy: 0.8 }, cull: 40 });
+    solid(x1 - 1, I.z0, x1, I.z0 + 1);
+    people.push({ kind: "noble", x: mx - 1.5, z: I.z0 + 2.2, face: 1.6 }, { kind: "villager", x: mx + 1.9, z: midZ + 1.5, face: -0.3 });
+  }
+  fx.push({ kind: "torch", x: cx - 3.9, y: y + 2.2, z: I.z1 - 2, light: { intensity: 7, distance: 6, dy: 0.5 }, cull: 40 });
+  fx.push({ kind: "torch", x: cx + 3.9, y: y + 2.2, z: I.z1 - 2, light: { intensity: 7, distance: 6, dy: 0.5 }, cull: 40 });
+  clearSolid(map, door[0], K.z1 - 1, door[1], K.z1);
+
+  // ---- the courtyard ------------------------------------------------------------------------------------------
+  prop("pWell", cx + 9, K.z1 + 3.5);
+  solid(cx + 8, K.z1 + 2.5, cx + 10, K.z1 + 4.5);
+  for (const [dx, dz, a] of [[-10, 3, 0.3], [-12, 5, -0.2], [-8, 5.5, 0.1]]) {
+    prop("pDummy", cx + dx, K.z1 + dz, a);
+    solid(cx + dx - 0.4, K.z1 + dz - 0.4, cx + dx + 0.4, K.z1 + dz + 0.4);
+  }
+  for (const [dx, dz, n] of [[13.5, 1.7, "pCrate"], [14.3, 2.6, "pCrate"], [13.4, 3.3, "pBarrel"], [-14.3, 1.6, "pBarrel"], [-13.5, 1.9, "pBarrel"]]) {
+    prop(n, cx + dx, K.z1 + dz, dx * 0.1);
+    solid(cx + dx - 0.4, K.z1 + dz - 0.4, cx + dx + 0.4, K.z1 + dz + 0.4);
+  }
+
+  // ---- materials and meshes ---------------------------------------------------------------------------------
+  const S = STONES.sandstone;
   const mats = {
-    wall: buildMaterial("wall", STONES.sandstone[3]),
-    top: buildMaterial("top", STONES.sandstone[4]),
-    roof: buildMaterial("roof", "#9a2a26"),
+    stone: stoneMaterial(S[3], S[4]),
+    roof: buildMaterial("roof", "#82302a"),
     wood: buildMaterial("wood"),
+    accent: new THREE.MeshLambertMaterial({ color: "#d8a838", emissive: "#3a2408" }),
+    props: propsMaterial(),
   };
   const group = new THREE.Group();
-  for (const [list, mat] of [[walls, mats.wall], [tops, mats.top], [roofs, mats.roof], [woods, mats.wood]]) {
-    const m = new THREE.Mesh(mergeGeometries(list.map((g) => g.toNonIndexed ? (g.index ? g.toNonIndexed() : g) : g)), mat);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    group.add(m);
-  }
+  group.add(kit.build(mats), props.build(mats));
+  for (const m of kit.extra ?? []) group.add(m);
+  const fullG = full.build(mats), cutG = cut.build(mats);
+  cutG.visible = false;
+  group.add(fullG, cutG);
 
-  // (the gate's doors are built by world/gates.js so they can swing open)
-
-  // banners on the front wall and the gatehouse
+  // banners: on the gatehouse and the front wall outside, and behind the throne
   const banTex = bannerTexture("#a3222a", "#5c1014");
   const banMat = new THREE.MeshLambertMaterial({ map: banTex, alphaTest: 0.5, side: THREE.DoubleSide });
-  const banPos = [cx - 6.5, cx - 3.6, cx + 3.6, cx + 6.5];
-  for (const bx of banPos) {
-    const g = new THREE.PlaneGeometry(14 / PX, 30 / PX);
-    const isGate = Math.abs(bx - cx) < 4;
-    g.translate(bx, top + (isGate ? gh : wallH) - 30 / PX / 2 - 0.15, Z1 + (isGate ? 0.72 : 0.02));
+  const banner = (bx, by, bz, s = 1, yaw = 0) => {
+    const g = new THREE.PlaneGeometry((14 / PX) * s, (30 / PX) * s);
+    g.translate(0, (-30 / PX / 2) * s, 0);
     const m = new THREE.Mesh(g, banMat);
+    m.position.set(bx, by, bz);
+    m.rotation.y = yaw;
     m.castShadow = true;
     group.add(m);
-  }
+  };
+  for (const bx of [cx - 7, cx - 11, cx + 7, cx + 11]) banner(bx, y + wallH - 0.9, Z1 + 0.03, 1.3);
+  for (const s of [-1, 1]) banner(cx + s * 3.1, y + gh - 0.8, Z1 + 1.53, 1.4);
+  for (const s of [-1, 1]) banner(cx + s * 2.2, y + 4.4, I.z0 + 0.05, 1.9);
 
   scene.add(group);
 
-  // what blocks movement: walls, towers, keep (the gate arch stays open)
-  markSolid(map, X0, Z0, X1, Z0 + 1);
-  markSolid(map, X0, Z0, X0 + 1, Z1);
-  markSolid(map, X1 - 1, Z0, X1, Z1);
-  markSolid(map, X0, Z1 - 1, cx - gateHalf, Z1);
-  markSolid(map, cx + gateHalf, Z1 - 1, X1, Z1);
-  markSolid(map, cx - 3.1, Z1 - 1.3, cx - 1.5, Z1 + 0.7);
-  markSolid(map, cx + 1.5, Z1 - 1.3, cx + 3.1, Z1 + 0.7);
-  markSolid(map, kx0, kz0, kx1, kz1);
-  for (const t of towers) markSolid(map, t.x - t.r, t.z - t.r, t.x + t.r, t.z + t.r);
-  clearSolid(map, cx - 1.5, Z1 - 1.3, cx + 1.5, Z1 + 1);
+  const keep = {
+    bounds: { x0: K.x0, x1: K.x1, z0: K.z0, z1: K.z1 },
+    inside: false,
+    /** Lift the roof off (true) or put it back. */
+    setInside(v) {
+      if (v === this.inside) return;
+      this.inside = v;
+      fullG.visible = !v;
+      cutG.visible = v;
+    },
+    contains(x, z) {
+      return x > I.x0 && x < I.x1 && z > I.z0 && z < K.z1 - 0.2;
+    },
+  };
 
   return {
     group,
     towerTops,
-    gate: { x: cx, y: top, z: Z1 + 0.75, door: Z1 + 0.71, scale: 1 },
-    courtyard: { x: cx, y: top, z: (kz1 + Z1) / 2 + 0.5 },
-    spawn: { x: cx + 0.5, z: Z1 + 4.5 },
+    keep,
+    fx,
+    people,
+    gate,
+    courtyard: { x: cx, y, z: K.z1 + 4 },
+    spawn: { x: cx + 0.5, z: Z1 + 5.5 },
     bounds: { X0, X1, Z0, Z1 },
   };
 }
