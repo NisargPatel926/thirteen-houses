@@ -24,6 +24,7 @@ import { rollEncounter, makeBeast } from "./battle/beasts.js";
 import { PLAYER } from "./config.js";
 
 const pitch = THREE.MathUtils.degToRad(CAMERA.pitchDeg);
+const YAW = THREE.MathUtils.degToRad(CAMERA.yawDeg);
 // ?zoom=2 renders twice as many pixels (sees twice as far): handy for looking over a castle
 const ZOOM = +(new URLSearchParams(location.search).get("zoom") ?? 1) || 1;
 const view = document.getElementById("view");
@@ -42,18 +43,18 @@ scene.fog = new THREE.Fog(HAZE, 60, 130);
 
 // --- light: a warm afternoon sun from the south-west; the sky fill is cool (blue-violet shadows), the
 // bounce from the ground warm
-const hemi = new THREE.HemisphereLight("#d4dcf2", "#7a6c56", 1.65);
+const hemi = new THREE.HemisphereLight("#c8d2f0", "#7a6a52", 1.3);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight("#fff0d0", 3.0);
+const sun = new THREE.DirectionalLight("#ffe8c4", 3.5);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
 const sc = sun.shadow.camera;
-sc.left = -40; sc.right = 40; sc.top = 40; sc.bottom = -40; sc.near = 1; sc.far = 140;
+sc.left = -46; sc.right = 46; sc.top = 46; sc.bottom = -46; sc.near = 1; sc.far = 160;
 sun.shadow.bias = -0.0006;
 sun.shadow.normalBias = 0.03;
 sun.shadow.radius = 3; // soft shadow edges
 scene.add(sun, sun.target);
-const SUN_OFFSET = new THREE.Vector3(-40, 52, 14);
+const SUN_OFFSET = new THREE.Vector3(-46, 40, 10); // about 40 degrees up: long, crisp shadows
 
 // --- world
 const map = buildHeightmap();
@@ -76,7 +77,7 @@ scene.add(water);
 const kit = await loadKit();
 buildBridges(map, scene, kit);
 const flora = buildFlora(map, scene, kit, ZOOM);
-const chunks = new ChunkStreamer(map, kit.ground, scene, flora, ZOOM, kit.cliffs);
+const chunks = new ChunkStreamer(map, kit.ground, scene, flora, ZOOM, kit.cliffs, YAW);
 
 // --- pixelfx: braziers on the two great towers, torches at the gate, a campfire in the court,
 //     birds over the castle, butterflies in the woods, and the fires of every rival stronghold
@@ -105,6 +106,7 @@ const spawn = params.has("x")
   ? { x: +params.get("x"), z: +params.get("z") }
   : visitFort ? { x: visitFort.gate.x + 0.5, z: visitFort.gate.z + 4 } : saved ?? castle.spawn;
 const player = new Player(scene, map, pitch, spawn);
+player.yaw = YAW;
 // guards at every gate, and townsfolk in each house's livery walking in and out
 const folk = new Townsfolk(scene, map, pitch, [
   { house: HOUSES.find((h) => h.id === "mars"), gate: castle.gate },
@@ -117,6 +119,7 @@ chunks.update(player.pos.x, player.pos.z, true);
 const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, 1, 200);
 let camDist = 34;
 let camBase = 34; // the explore distance; fights pull in closer
+let camYaw = YAW; // fights face due north, the way their layout expects
 const BATTLE_ZOOM = 0.72;
 const camTarget = new THREE.Vector3().copy(player.pos);
 
@@ -236,14 +239,19 @@ function frame() {
 
   // camera eases after the player; in a fight it cuts (under the wipe) to frame Kael and the beasts
   if (battle.showing) {
-    if (!framing) { camTarget.copy(stage.center); camDist = camBase * BATTLE_ZOOM; }
+    if (!framing) { camTarget.copy(stage.center); camDist = camBase * BATTLE_ZOOM; camYaw = 0; }
     framing = true;
   } else {
-    if (framing) { camTarget.set(player.pos.x, player.pos.y + 1, player.pos.z); camDist = camBase; }
+    if (framing) { camTarget.set(player.pos.x, player.pos.y + 1, player.pos.z); camDist = camBase; camYaw = YAW; }
     framing = false;
     camTarget.lerp(new THREE.Vector3(player.pos.x, player.pos.y + 1, player.pos.z), Math.min(1, dt * 6));
   }
-  camera.position.set(camTarget.x + battle.shakeX / PX, camTarget.y + Math.sin(pitch) * camDist, camTarget.z + Math.cos(pitch) * camDist);
+  const flat = Math.cos(pitch) * camDist;
+  camera.position.set(
+    camTarget.x + Math.sin(camYaw) * flat + battle.shakeX / PX,
+    camTarget.y + Math.sin(pitch) * camDist,
+    camTarget.z + Math.cos(camYaw) * flat,
+  );
   camera.lookAt(camTarget);
 
   // shadow box follows the player, snapped to its texels so shadows don't crawl

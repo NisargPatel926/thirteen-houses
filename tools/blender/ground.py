@@ -207,7 +207,7 @@ def build_patch(name, seed):
         return P
     if name in ("soil", "road", "dune", "sand"):
         P = Patch(seed)
-        base = {"soil": "#8e573c", "road": "#9a7652", "dune": "#c07a4e", "sand": "#d8b67e"}[name]
+        base = {"soil": "#7c6044", "road": "#9a7652", "dune": "#c07a4e", "sand": "#d8b67e"}[name]
         b = C(base)
         ripple = {"soil": 0.0, "road": 0.0, "dune": 1.0, "sand": 0.6}[name]
 
@@ -220,7 +220,7 @@ def build_patch(name, seed):
             return z, tuple(c * k for c in b)
         P.ground(fn, n=128 if ripple else 48)
         if name == "soil":
-            grit(P, 700, [C("#744230"), C("#985e42"), C("#a8704e"), C("#7e4c34")], 0.008, 0.025)
+            grit(P, 700, [C("#6a5038"), C("#86684a"), C("#94765a"), C("#725840")], 0.008, 0.025)
             grit(P, 40, [C("#8a7a6a"), C("#6e625a")], 0.02, 0.04)
         elif name == "road":
             grit(P, 500, [C("#8c6440"), C("#b08458"), C("#c29866")], 0.006, 0.018)
@@ -319,11 +319,14 @@ def build_patch(name, seed):
     raise ValueError(name)
 
 
-def build(out, tmp):
+def build(out, tmp, only=None):
     os.makedirs(tmp, exist_ok=True)
     atlas = Image.new("RGB", (CELL * 4, CELL * 4))
     for i, name in enumerate(ORDER):
         path = os.path.join(tmp, f"ground_{name}.png")
+        if only and name not in only and os.path.exists(path):
+            atlas.paste(Image.open(path).convert("RGB"), ((i % 4) * CELL, (i // 4) * CELL))
+            continue
         P = build_patch(name, 500 + i)
         # bright ground (snow, ice, sand) under gentler light, so it keeps its shading instead of clipping
         bright = name in ("snow", "ice")
@@ -335,4 +338,5 @@ def build(out, tmp):
 
 if __name__ == "__main__":
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-    build(os.path.join(root, "public", "models", "ground.jpg"), os.path.join(os.path.dirname(__file__), ".cache"))
+    # python3 ground.py [names...]: re-render only those cells (the rest come from the cache)
+    build(os.path.join(root, "public", "models", "ground.jpg"), os.path.join(os.path.dirname(__file__), ".cache"), sys.argv[1:] or None)

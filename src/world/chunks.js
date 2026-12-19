@@ -7,13 +7,15 @@ import { buildCliffs } from "./cliffs.js";
 
 const FRAME_MS = 4; // building time allowed per frame while walking
 
-// how far around the player to keep the world, in tiles (the camera looks north, so more lies ahead)
+// how far around the player to keep the world, in tiles, measured across and up the screen (more lies
+// ahead, up the screen, than behind)
 const AHEAD = 44, BEHIND = 26, SIDE = 46;
 const KEEP = 1.5; // built chunks are kept until this many window-widths away
 
 export class ChunkStreamer {
-  constructor(map, ground, scene, flora, reach = 1, cliffs = null) {
+  constructor(map, ground, scene, flora, reach = 1, cliffs = null, yaw = 0) {
     this.cliffModules = cliffs;
+    this.yaw = yaw;
     this.reach = reach;
     this.map = map;
     this.atlas = ground;
@@ -26,12 +28,24 @@ export class ChunkStreamer {
     this.pending = null; // { c, it }: a chunk being built over several frames
   }
 
+  /** Chunks inside the view window: SIDE either side of Kael across the screen, AHEAD up it and BEHIND
+   * down it, turned by the camera's yaw (each chunk counts if any of it can fall inside). */
   wanted(x, z) {
     const out = [];
     const k = this.reach;
-    const ci0 = Math.max(0, Math.floor((x - SIDE * k) / CHUNK)), ci1 = Math.min(this.CW - 1, Math.floor((x + SIDE * k) / CHUNK));
-    const cj0 = Math.max(0, Math.floor((z - AHEAD * k) / CHUNK)), cj1 = Math.min(this.CH - 1, Math.floor((z + BEHIND * k) / CHUNK));
-    for (let cj = cj0; cj <= cj1; cj++) for (let ci = ci0; ci <= ci1; ci++) out.push(cj * this.CW + ci);
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    const pad = CHUNK * 0.71;
+    const R = Math.hypot(SIDE, AHEAD) * k + pad;
+    const ci0 = Math.max(0, Math.floor((x - R) / CHUNK)), ci1 = Math.min(this.CW - 1, Math.floor((x + R) / CHUNK));
+    const cj0 = Math.max(0, Math.floor((z - R) / CHUNK)), cj1 = Math.min(this.CH - 1, Math.floor((z + R) / CHUNK));
+    for (let cj = cj0; cj <= cj1; cj++)
+      for (let ci = ci0; ci <= ci1; ci++) {
+        const dx = (ci + 0.5) * CHUNK - x, dz = (cj + 0.5) * CHUNK - z;
+        const across = dx * c - dz * s; // along the screen's right
+        const down = dx * s + dz * c; // toward the camera
+        if (Math.abs(across) > SIDE * k + pad || down > BEHIND * k + pad || -down > AHEAD * k + pad) continue;
+        out.push(cj * this.CW + ci);
+      }
     return out;
   }
 
@@ -102,8 +116,8 @@ export class ChunkStreamer {
     // drop chunks well outside the window
     for (const [c, m] of this.built) {
       const ci = c % this.CW, cj = Math.floor(c / this.CW);
-      const dx = Math.abs((ci + 0.5) * CHUNK - x), dz = Math.abs((cj + 0.5) * CHUNK - z);
-      if (dx > SIDE * this.reach * KEEP + CHUNK || dz > AHEAD * this.reach * KEEP + CHUNK) {
+      const dist = Math.hypot((ci + 0.5) * CHUNK - x, (cj + 0.5) * CHUNK - z);
+      if (dist > Math.hypot(SIDE, AHEAD) * this.reach * KEEP + CHUNK) {
         this.dispose(m);
         this.built.delete(c);
       }

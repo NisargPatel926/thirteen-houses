@@ -76,8 +76,8 @@ const FINAL = /* glsl */ `
 
     // depth of field around the focus plane, plus the miniature-look bands at the top and bottom
     float coc = smoothstep(focusBand, focusBand + focusRange, abs(dist - focusDist));
-    coc = max(coc, smoothstep(0.66, 0.98, vUv.y));
-    coc = max(coc, smoothstep(0.24, 0.0, vUv.y) * 0.9);
+    coc = max(coc, smoothstep(0.8, 1.02, vUv.y) * 0.8);
+    coc = max(coc, smoothstep(0.14, -0.02, vUv.y) * 0.6);
     vec3 col = mix(sharp, blur, clamp(coc * dofK, 0.0, 1.0));
 
     col += texture2D(tBloom, vUv).rgb * bloomK;
@@ -128,8 +128,8 @@ export class Post {
       uniforms: {
         tScene: { value: null }, tDepth: { value: null }, tBlur: { value: null }, tBloom: { value: null },
         res: { value: new THREE.Vector2() }, ss: { value: 1 }, near: { value: 1 }, far: { value: 100 },
-        focusDist: { value: 30 }, focusBand: { value: 3 }, focusRange: { value: 14 },
-        aspect: { value: 1 }, time: { value: 0 }, bloomK: { value: 0.8 }, dofK: { value: 1 }, aoK: { value: 0.85 },
+        focusDist: { value: 30 }, focusBand: { value: 8 }, focusRange: { value: 22 },
+        aspect: { value: 1 }, time: { value: 0 }, bloomK: { value: 0.55 }, dofK: { value: 1 }, aoK: { value: 0.85 },
         shaftColor: { value: new THREE.Color("#ffd6a0") },
       },
     });

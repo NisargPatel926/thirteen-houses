@@ -6,7 +6,7 @@
 // blended across tile edges in the shader; cliff faces are painted in the shader as stacked boulders.
 
 import * as THREE from "three";
-import { T } from "./heightmap.js";
+import { T, RIVERS } from "./heightmap.js";
 import { WATER_LEVEL } from "../config.js";
 import { hash2 } from "../util/rng.js";
 
@@ -437,10 +437,41 @@ export function buildWater(map) {
       if (dist[n] > dist[k] + 1) { dist[n] = dist[k] + 1; q.push(n); }
     }
   }
+  // the current: every river tile flows down its river (the polylines run from the source to the sea),
+  // faster in the narrow upper reaches; lakes and the sea only drift
+  const segs = [];
+  for (const r of RIVERS)
+    for (let k = 0; k + 1 < r.pts.length; k++) {
+      const [u0, v0] = r.pts[k], [u1, v1] = r.pts[k + 1];
+      segs.push({ x0: u0 * W, z0: v0 * H, x1: u1 * W, z1: v1 * H, w: r.w });
+    }
+  const flow = new Float32Array(W * H * 3); // dx, dz, speed
+  for (let j = 0; j < H; j++)
+    for (let i = 0; i < W; i++) {
+      const k = j * W + i;
+      if (!map.water[k]) continue;
+      const x = i + 0.5, z = j + 0.5;
+      let best = 1e9, bx = 0, bz = 0, bw = 3;
+      for (const sg of segs) {
+        const ex = sg.x1 - sg.x0, ez = sg.z1 - sg.z0, L2 = ex * ex + ez * ez;
+        const t = Math.max(0, Math.min(1, ((x - sg.x0) * ex + (z - sg.z0) * ez) / L2));
+        const d = Math.hypot(x - sg.x0 - ex * t, z - sg.z0 - ez * t);
+        if (d < best) { best = d; const L = Math.sqrt(L2); bx = ex / L; bz = ez / L; bw = sg.w; }
+      }
+      const inRiver = 1 - Math.min(1, Math.max(0, (best - bw - 2) / 4));
+      const speed = inRiver * (bw < 3 ? 1.0 : 0.75);
+      // out on the lake and the sea: a slow drift toward the south-east
+      flow[k * 3] = bx * inRiver + 0.6 * (1 - inRiver);
+      flow[k * 3 + 1] = bz * inRiver + 0.8 * (1 - inRiver);
+      flow[k * 3 + 2] = Math.max(0.12, speed);
+    }
   const data = new Uint8Array(W * H * 4);
   for (let k = 0; k < W * H; k++) {
     data[k * 4] = Math.round((Math.min(6, dist[k]) / 6) * 255);
-    data[k * 4 + 3] = 255;
+    const fx = flow[k * 3], fz = flow[k * 3 + 1], L = Math.hypot(fx, fz) || 1;
+    data[k * 4 + 1] = Math.round((0.5 + 0.5 * fx / L) * 255);
+    data[k * 4 + 2] = Math.round((0.5 + 0.5 * fz / L) * 255);
+    data[k * 4 + 3] = Math.round(flow[k * 3 + 2] * 255);
   }
   const shoreTex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
   shoreTex.magFilter = shoreTex.minFilter = THREE.LinearFilter;
@@ -449,8 +480,8 @@ export function buildWater(map) {
     time: { value: 0 },
     tShore: { value: shoreTex },
     mapSize: { value: new THREE.Vector2(W, H) },
-    shallow: { value: new THREE.Color("#6fd6c4") },
-    deep: { value: new THREE.Color("#15607e") },
+    shallow: { value: new THREE.Color("#4dbaa8") },
+    deep: { value: new THREE.Color("#145a70") },
   };
   const mat = new THREE.MeshLambertMaterial({ color: "#ffffff", transparent: true, depthWrite: false });
   mat.onBeforeCompile = (shader) => {
@@ -471,30 +502,60 @@ export function buildWater(map) {
           f = f * f * (3.0 - 2.0 * f);
           return mix(mix(wh(i), wh(i + vec2(1, 0)), f.x), mix(wh(i + vec2(0, 1)), wh(i + vec2(1, 1)), f.x), f.y);
         }
-        // wave height: two layers of noise drifting against each other
+        // the water surface: ripples of three sizes, slowly boiling in place
         float waves(vec2 p) {
-          return wn(p * 1.6 + vec2(time * 0.35, time * 0.22)) * 0.6 + wn(p * 3.4 - vec2(time * 0.28, -time * 0.4)) * 0.4;
+          return wn(p * 1.3 + vec2(time * 0.07, 0.0)) * 0.5 + wn(p * 2.9 - vec2(0.0, time * 0.09)) * 0.32 + wn(p * 6.3 + time * 0.05) * 0.18;
+        }
+        // flow mapping: the surface is carried down the current by two copies half a cycle apart, each
+        // fading out as it resets, so it streams endlessly without stretching
+        const float CYCLE = 3.0;
+        vec3 flowPhase() {
+          float t = time / CYCLE;
+          float a = fract(t), b = fract(t + 0.5);
+          return vec3(a, b, abs(1.0 - 2.0 * a)); // phase of copy A, of copy B, weight of B
+        }
+        float flowWaves(vec2 p, vec2 v, vec3 ph) {
+          float ha = waves(p - v * ph.x * CYCLE);
+          float hb = waves(p - v * ph.y * CYCLE + vec2(3.7, 1.9));
+          return mix(ha, hb, ph.z);
         }`)
       .replace(
         "#include <map_fragment>",
         `
         vec2 p = vWorldXZ;
-        float d = texture2D(tShore, p / mapSize).r; // 0 at the shore .. 1 in open water
+        vec4 sh = texture2D(tShore, p / mapSize);
+        float d = sh.r; // 0 at the shore .. 1 in open water
+        vec2 dir = sh.gb * 2.0 - 1.0;
+        float speed = sh.a;
+        vec2 v = dir * speed * 1.7; // tiles per second
+        vec3 ph = flowPhase();
         vec3 wc = mix(shallow, deep, smoothstep(0.0, 0.75, d));
-        // ripples: light streaks where the wave surface faces the sun
-        float e = 0.06;
-        float h0 = waves(p), hx = waves(p + vec2(e, 0.0)), hz = waves(p + vec2(0.0, e));
+
+        // ripples: shading and sun glints from the slope of the flowing surface
+        float e = 0.07;
+        float h0 = flowWaves(p, v, ph), hx = flowWaves(p + vec2(e, 0.0), v, ph), hz = flowWaves(p + vec2(0.0, e), v, ph);
         vec2 slope = vec2(hx - h0, hz - h0) / e;
-        float facing = dot(normalize(vec3(-slope.x, 3.0, -slope.y)), normalize(vec3(-0.55, 0.62, 0.2)));
-        wc *= 0.86 + 0.24 * smoothstep(0.86, 1.0, facing);
-        wc = mix(wc, vec3(0.86, 0.98, 1.0), smoothstep(0.985, 0.998, facing) * 0.85);
-        // foam where the water laps at the bank, pulsing
+        vec3 n = normalize(vec3(-slope.x * 0.6, 1.0, -slope.y * 0.6));
+        float facing = dot(n, normalize(vec3(-0.6, 0.55, 0.25)));
+        wc *= 0.8 + 0.32 * smoothstep(0.55, 1.0, facing);
+        float glint = smoothstep(0.9, 0.985, facing);
+        wc = mix(wc, vec3(0.88, 0.98, 1.0), glint * 0.75);
+
+        // white water: flecks of foam riding the current, thickest in fast water and near the banks
+        // (ridged noise: thin wandering crest lines rather than blobs)
+        float fa = wn((p - v * ph.x * CYCLE) * vec2(1.6, 1.9) + 7.1) * 0.7 + wn((p - v * ph.x * CYCLE) * 4.1) * 0.3;
+        float fb = wn((p - v * ph.y * CYCLE) * vec2(1.6, 1.9) + 2.3) * 0.7 + wn((p - v * ph.y * CYCLE) * 4.1 + 9.0) * 0.3;
+        float ridge = 1.0 - abs(2.0 * mix(fa, fb, ph.z) - 1.0);
+        float rough = clamp(speed * (1.0 - smoothstep(0.15, 0.8, d)) * 0.8 + speed * 0.4, 0.0, 1.0);
+        float flecks = smoothstep(0.9 - rough * 0.05, 0.965, ridge) * rough;
+
+        // foam where the water laps at the bank, pulsing and carried downstream
         float shoreLine = 1.0 - smoothstep(0.03, 0.13, d + (wn(p * 4.0 + time * 0.3) - 0.5) * 0.06);
-        float pulse = smoothstep(0.55, 0.75, wn(p * 2.5 - time * 0.5) * 0.7 + (1.0 - d * 8.0) * 0.5);
-        float foam = max(shoreLine * 0.9, pulse * (1.0 - smoothstep(0.08, 0.2, d)) * 0.6);
-        wc = mix(wc, vec3(0.95, 0.98, 1.0), foam);
+        float pulse = smoothstep(0.55, 0.75, mix(wn((p - v * ph.x * CYCLE) * 2.5), wn((p - v * ph.y * CYCLE) * 2.5 + 5.0), ph.z) * 0.7 + (1.0 - d * 8.0) * 0.5);
+        float foam = max(max(shoreLine * 0.9, pulse * (1.0 - smoothstep(0.08, 0.22, d)) * 0.55), flecks * 0.7);
+        wc = mix(wc, vec3(0.94, 0.98, 1.0), foam);
         diffuseColor.rgb = wc;
-        diffuseColor.a = mix(0.72, 0.93, smoothstep(0.0, 0.4, d)) + foam * 0.2;
+        diffuseColor.a = mix(0.74, 0.94, smoothstep(0.0, 0.4, d)) + foam * 0.2;
         `,
       );
   };

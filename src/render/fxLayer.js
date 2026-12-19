@@ -4,6 +4,8 @@
 // of the scene, and their light adds on top and feeds the bloom.
 
 import * as THREE from "three";
+import { CAMERA } from "../config.js";
+const YAW = THREE.MathUtils.degToRad(CAMERA.yawDeg);
 import { createFrame, clearFrame, createFx } from "pixelfx";
 import * as brazier from "pixelfx/fx/fire/brazier";
 import * as torch from "pixelfx/fx/fire/torch";
@@ -65,7 +67,7 @@ export class FxSprite {
     this.group = new THREE.Group();
     this.group.add(this.colorMesh, this.lightMesh);
     this.group.position.set(x, y, z);
-    this.group.rotation.x = -pitch;
+    this.group.rotation.set(-pitch, YAW, 0, "YXZ");
     this.colorMesh.renderOrder = 5;
     this.lightMesh.renderOrder = 6;
     this.active = true;
