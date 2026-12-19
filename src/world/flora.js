@@ -1,26 +1,30 @@
-// Trees, bushes, rocks and grass as low-poly 3D models (src/world/plants3d.js), instanced by the thousand.
-// They sway in the wind, cast and receive real shadows, and each stands at its own random turn.
+// Trees, bushes, rocks and grass from the Blender kit (src/world/kit.js), instanced by the thousand.
+// Each kind has a few modelled variants; every plant picks one, sways in the wind, casts and receives
+// real shadows (cut out by the leaf cards' alpha) and stands at its own random turn.
 
 import * as THREE from "three";
 import { T, B } from "./heightmap.js";
 import { WATER_LEVEL } from "../config.js";
 import { hash2 } from "../util/rng.js";
-import { plantModels } from "./plants3d.js";
 import { CHUNK } from "./terrainMesh.js";
 
-function makeKind(name, { geo, sway, shadow, double }) {
+function makeKind(name, { geo, sway, shadow }, atlas) {
   geo.computeBoundingBox();
   const h = Math.max(0.2, geo.boundingBox.max.y);
   const uniforms = { time: { value: 0 }, sway: { value: sway } };
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: double ? THREE.DoubleSide : THREE.FrontSide });
+  const mat = new THREE.MeshLambertMaterial({
+    map: atlas, vertexColors: true, alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide,
+  });
   const swayChunk = `
     #include <begin_vertex>
     #ifdef USE_INSTANCING
       vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
       float k = clamp(position.y / ${h.toFixed(3)}, 0.0, 1.0);
       float s = sin(time * 1.4 + ip.x * 0.7 + ip.z * 0.4) + 0.4 * sin(time * 3.1 + ip.z * 1.3);
-      transformed.x += s * sway * k * k;
-      transformed.z += s * sway * 0.4 * k * k;
+      // leaves flutter on their own, a little, on top of the whole crown's sway
+      float f = sin(time * 5.0 + position.x * 9.0 + position.z * 7.0 + ip.x) * 0.012 * k;
+      transformed.x += s * sway * k * k + f;
+      transformed.z += s * sway * 0.4 * k * k + f * 0.6;
     #endif
   `;
   mat.onBeforeCompile = (sh) => {
@@ -29,11 +33,18 @@ function makeKind(name, { geo, sway, shadow, double }) {
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nuniform float time;\nuniform float sway;")
       .replace("#include <begin_vertex>", swayChunk);
+    // the cards' normals describe the crown's shape: don't flip them on the back of a card
+    sh.fragmentShader = sh.fragmentShader.replace(
+      "#include <normal_fragment_begin>",
+      THREE.ShaderChunk.normal_fragment_begin.replace("normal *= faceDirection;", ""),
+    );
   };
   mat.customProgramCacheKey = () => "plant-" + name;
   const mesh = new THREE.InstancedMesh(geo, mat, 1);
   mesh.castShadow = shadow;
   mesh.receiveShadow = true;
+  // shadows cut out by the same alpha as the leaves
+  mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: atlas, alphaTest: 0.5 });
   mesh.count = 0;
   mesh.frustumCulled = false;
   mesh.userData = { uniforms, name };
@@ -42,9 +53,14 @@ function makeKind(name, { geo, sway, shadow, double }) {
 
 // Every plant is placed once for the whole valley, bucketed by terrain chunk; only the buckets near Kael
 // are copied into the instanced meshes, so a valley of a few hundred thousand plants costs a few thousand.
-export function buildFlora(map, scene, pitch, sunDir, reach = 1) {
-  const models = plantModels();
-  const kinds = Object.fromEntries(Object.entries(models).map(([n, m]) => [n, makeKind(n, m)]));
+export function buildFlora(map, scene, kit, reach = 1) {
+  // one instanced mesh per variant ("oak0", "oak1", ...); each kind lists its variants' ids
+  const kinds = {};
+  const variants = {};
+  for (const [kind, list] of Object.entries(kit.kinds)) {
+    variants[kind] = list.map((m) => m.name);
+    for (const m of list) kinds[m.name] = makeKind(m.name, m, kit.atlas);
+  }
   const names = Object.keys(kinds);
   const kindId = Object.fromEntries(names.map((n, i) => [n, i]));
 
@@ -62,7 +78,10 @@ export function buildFlora(map, scene, pitch, sunDir, reach = 1) {
       y = map.water[s] ? Math.max(map.height[s], WATER_LEVEL - 0.15) : map.height[s];
     }
     const c = Math.floor(z / CHUNK) * CW + Math.floor(x / CHUNK);
-    buckets[kindId[kind]][c].push(x, y, z, flip ? -scale : scale);
+    const vs = variants[kind];
+    if (!vs) return;
+    const v = vs[Math.floor(hash2(Math.floor(x * 13), Math.floor(z * 17), 23) * vs.length)];
+    buckets[kindId[v]][c].push(x, y, z, flip ? -scale : scale);
   }
   // big trees keep their distance so crowns overlap but trunks don't stack
   const taken = new Uint8Array(W * H);

@@ -9,6 +9,7 @@ import { buildFortresses, buildBridges } from "./world/fortress.js";
 import { ChunkStreamer } from "./world/chunks.js";
 import { Gates } from "./world/gates.js";
 import { buildFlora } from "./world/flora.js";
+import { loadKit } from "./world/kit.js";
 import { FxLayer } from "./render/fxLayer.js";
 import { Post } from "./render/post.js";
 import { Motes } from "./render/motes.js";
@@ -71,7 +72,8 @@ for (const f of forts.list) gates.add(f.gate.x, f.gate.y, f.gate.door, f.gate.sc
 const atlas = null; // the terrain is painted in its shader
 const water = buildWater(map);
 scene.add(water);
-const flora = buildFlora(map, scene, pitch, SUN_OFFSET, ZOOM);
+const kit = await loadKit();
+const flora = buildFlora(map, scene, kit, ZOOM);
 const chunks = new ChunkStreamer(map, atlas, scene, flora, ZOOM);
 
 // --- pixelfx: braziers on the two great towers, torches at the gate, a campfire in the court,
@@ -268,7 +270,7 @@ requestAnimationFrame(frame);
 
 // handy in the console: __game.player.pos, __game.teleport(x, z)
 window.__game = {
-  player, map, castle, forts, folk, gates, sound, scene, camera, renderer, fx, chunks, battle, stage,
+  player, map, castle, forts, folk, gates, sound, scene, camera, renderer, fx, chunks, battle, stage, hud, flora,
   /** Start a fight now: __game.fight("wolf", "wolf") */
   fight(...kinds) {
     startBattle(kinds.map((k) => makeBeast(k, 1)));
