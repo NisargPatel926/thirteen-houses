@@ -161,10 +161,10 @@ const MAKE = {
           else { float r = 0.34 * t * (0.6 + 0.4 * sin(a * 7.0)); p = vec3(cos(a) * r, 1.2 + 2.5 * t - 2.6 * t * t, sin(a) * r); }
           vA = smoothstep(0.0, 0.1, t) * smoothstep(1.0, 0.85, t);
           vec4 v = modelViewMatrix * vec4(p, 1.0);
-          gl_PointSize = 95.0 * projectionMatrix[1][1] / -v.z;
+          gl_PointSize = 34.0 * projectionMatrix[1][1] / -v.z;
           gl_Position = projectionMatrix * v;
         }`,
-      fragmentShader: `varying float vA; void main() { float d = length((gl_PointCoord - 0.5) * vec2(2.6, 1.7)); gl_FragColor = vec4(0.82, 0.95, 1.0, smoothstep(1.0, 0.2, d) * vA * 0.75); }`,
+      fragmentShader: `varying float vA; void main() { float d = length((gl_PointCoord - 0.5) * vec2(2.6, 1.7)); gl_FragColor = vec4(0.82, 0.95, 1.0, smoothstep(1.0, 0.2, d) * vA * 0.6); }`,
     })));
     drops.renderOrder = 5;
     g.add(drops);
