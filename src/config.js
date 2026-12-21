@@ -3,7 +3,7 @@
 
 export const WORLD_W = 480; // tiles (1 tile = 1 world unit)
 export const WORLD_H = 368;
-export const PX = 16; // texels per world unit: textures, sprites and the focus plane all share this pixel size
+export const PX = 16; // texels per world unit
 export const WATER_LEVEL = 0.3;
 
 export const HOUSES = [
@@ -34,17 +34,20 @@ export const PLAYER = {
   staminaDelay: 0.6,
   // battle
   level: 1,
-  atk: 12, // includes the iron gladius
+  atk: 12, // includes the sickle
   def: 4,
   spd: 8,
   encounterEvery: [7, 18], // tiles walked through tall grass between wild encounters (random in this range)
 };
+
+/** Experience needed to go from this level to the next. */
+export const xpToNext = (level) => Math.round(24 * level ** 1.45);
 
 export const CAMERA = {
   fov: 20, // a long lens: nearly orthographic, like looking down on a model
   pitchDeg: 48, // a high overhead view over the diorama
   yawDeg: 35, // turned off north, so walls, rivers and roads run diagonally across the screen
   viewH: 25, // world units visible top to bottom at the focus distance
-  hudH: 240, // the HUD is drawn on a canvas about this many pixels tall, scaled up crisply
+  hudH: 240, // a fight's effects and moves are laid out on a screen this many units tall
   maxPixels: 2560 * 1440, // render resolution cap (device pixels), for slow GPUs
 };

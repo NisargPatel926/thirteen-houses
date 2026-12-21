@@ -110,11 +110,13 @@ const AO_BLUR = /* glsl */ `
 
 const FINAL = /* glsl */ `
   varying vec2 vUv;
-  uniform sampler2D tScene, tDepth, tBlur, tBloom, tAO;
+  uniform sampler2D tScene, tDepth, tBlur, tWide, tBloom, tAO;
   uniform vec2 res;           // render resolution
   uniform float ss;           // ambient-occlusion reach scale (render height / 720)
   uniform float near, far, focusDist, focusBand, focusRange, aspect, time, bloomK, dofK, aoK;
   uniform vec3 shaftColor;
+  uniform vec3 gLow, gHigh;   // the region's colour grade: tint of the shadows, of the highlights
+  uniform float gSat, gExposure, gVignette;
 
   float linDepth(float d) {
     float z = d * 2.0 - 1.0;
@@ -133,9 +135,12 @@ const FINAL = /* glsl */ `
 
     // depth of field around the focus plane, plus the miniature-look bands at the top and bottom
     float coc = smoothstep(focusBand, focusBand + focusRange, abs(dist - focusDist));
-    coc = max(coc, smoothstep(0.8, 1.02, vUv.y) * 0.8);
-    coc = max(coc, smoothstep(0.14, -0.02, vUv.y) * 0.6);
-    vec3 col = mix(sharp, blur, clamp(coc * dofK, 0.0, 1.0));
+    coc = max(coc, smoothstep(0.76, 1.05, vUv.y));
+    coc = max(coc, smoothstep(0.17, -0.06, vUv.y) * 0.9);
+    coc = clamp(coc * dofK, 0.0, 1.0);
+    // two strengths of blur, so it grows with distance from the band in focus instead of just fading in
+    vec3 col = mix(sharp, blur, smoothstep(0.0, 0.5, coc));
+    col = mix(col, texture2D(tWide, vUv).rgb, smoothstep(0.35, 1.0, coc));
 
     col += texture2D(tBloom, vUv).rgb * bloomK;
 
@@ -146,20 +151,18 @@ const FINAL = /* glsl */ `
     col += shaftColor * shaft * 0.12;
 
     // filmic shoulder for the highlights (lamps and bloom roll off instead of clipping), then display gamma
-    col *= 1.08;                                                    // exposure
-    col = col / (1.0 + col * 0.22) * 1.12;
+    col *= gExposure;
+    col = col / (1.0 + col * 0.2) * 1.1;
     col = pow(max(col, 0.0), vec3(1.0 / 2.2));
-    // the diorama grade: gentle contrast, warm sunny mids and highlights, slightly cool shadows, rich colour
-    col = col * col * (3.0 - 2.0 * col) * 0.4 + col * 0.6;     // partial S-curve: contrast
+    // the diorama grade: contrast, rich colour, the region's tints in the shadows and the lights
+    col = mix(col, col * col * (3.0 - 2.0 * col), 0.5);
     float luma = dot(col, vec3(0.299, 0.587, 0.114));
-    col = mix(vec3(luma), col, 1.22);
-    col *= mix(vec3(0.91, 0.93, 1.04), vec3(1.06, 1.0, 0.9), smoothstep(0.1, 0.75, luma));
-    col += vec3(0.012, 0.006, -0.004) * (1.0 - luma);                // warm the darks a touch, like bounced sun
-    col = max(col - 0.012, 0.0) * 1.012;
+    col = mix(vec3(luma), col, gSat);
+    col *= mix(gLow, gHigh, smoothstep(0.1, 0.75, luma));
+    col = max(col, 0.0);
 
     vec2 vc = (vUv - 0.5) * vec2(aspect * 0.7, 1.0);
-    float vig = smoothstep(0.95, 0.3, length(vc));
-    col *= mix(0.7, 1.0, vig);
+    col *= 1.0 - gVignette * smoothstep(0.32, 0.95, length(vc));
 
     // a little noise against banding in the fog and sky
     col += (ign(ip + time * 60.0) - 0.5) * (1.5 / 255.0);
@@ -192,14 +195,27 @@ export class Post {
       vertexShader: VERT,
       fragmentShader: FINAL,
       uniforms: {
-        tScene: { value: null }, tDepth: { value: null }, tBlur: { value: null }, tBloom: { value: null },
+        tScene: { value: null }, tDepth: { value: null }, tBlur: { value: null }, tWide: { value: null }, tBloom: { value: null },
         tAO: { value: null }, res: { value: new THREE.Vector2() }, ss: { value: 1 }, near: { value: 1 }, far: { value: 100 },
         focusDist: { value: 30 }, focusBand: { value: 8 }, focusRange: { value: 22 },
         aspect: { value: 1 }, time: { value: 0 }, bloomK: { value: 0.55 }, dofK: { value: 1 }, aoK: { value: 2.2 },
         shaftColor: { value: new THREE.Color("#ffd6a0") },
+        gLow: { value: new THREE.Vector3(1, 1, 1) }, gHigh: { value: new THREE.Vector3(1, 1, 1) },
+        gSat: { value: 1.2 }, gExposure: { value: 1 }, gVignette: { value: 0.4 },
       },
     });
     this.targets = null;
+  }
+
+  /** Take the region's grade (world/climate.js). */
+  setLook(L) {
+    const u = this.finalMat.uniforms;
+    u.gLow.value.copy(L.low);
+    u.gHigh.value.copy(L.high);
+    u.gSat.value = L.sat;
+    u.gExposure.value = L.exposure;
+    u.gVignette.value = L.vignette;
+    u.shaftColor.value.copy(L.sun).multiplyScalar(L.sunK / 3.7);
   }
 
   /** fw x fh: the render resolution in device pixels. */
@@ -220,6 +236,7 @@ export class Post {
       scene,
       halfA: opts(hw, hh, THREE.LinearFilter), halfB: opts(hw, hh, THREE.LinearFilter),
       qA: opts(qw, qh, THREE.LinearFilter), qB: opts(qw, qh, THREE.LinearFilter),
+      wideA: opts(qw, qh, THREE.LinearFilter), wideB: opts(qw, qh, THREE.LinearFilter),
       aoA: opts(Math.max(1, fw >> 1), Math.max(1, fh >> 1), THREE.LinearFilter),
       aoB: opts(Math.max(1, fw >> 1), Math.max(1, fh >> 1), THREE.LinearFilter),
     };
@@ -257,6 +274,8 @@ export class Post {
 
     const blurred = this.blur(T.scene, T.halfA, T.halfB, T.halfA.width, T.halfA.height, 2);
 
+    const wide = this.blur(blurred, T.wideA, T.wideB, T.wideA.width, T.wideA.height, 3);
+
     this.brightMat.uniforms.tSrc.value = T.scene.texture;
     this.pass(this.brightMat, T.qA);
     const bloom = this.blur(T.qA, T.qB, T.qA, T.qA.width, T.qA.height, 3);
@@ -281,6 +300,7 @@ export class Post {
     u.tScene.value = T.scene.texture;
     u.tDepth.value = T.scene.depthTexture;
     u.tBlur.value = blurred.texture;
+    u.tWide.value = wide.texture;
     u.tBloom.value = bloom.texture;
     u.near.value = camera.near;
     u.far.value = camera.far;

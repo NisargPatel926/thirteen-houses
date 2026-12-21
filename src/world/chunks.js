@@ -2,8 +2,7 @@
 // of building per frame so walking never hitches, and thrown away once far behind; the plants of the
 // same chunks are swapped into the instanced meshes.
 
-import { CHUNK, buildTerrainChunk, buildTerrainChunkSteps, terrainMaterial } from "./terrainMesh.js";
-import { buildCliffs } from "./cliffs.js";
+import { CHUNK, buildTerrainChunk, terrainMaterial } from "./terrainMesh.js";
 
 const FRAME_MS = 4; // building time allowed per frame while walking
 
@@ -13,19 +12,16 @@ const AHEAD = 44, BEHIND = 26, SIDE = 46;
 const KEEP = 1.5; // built chunks are kept until this many window-widths away
 
 export class ChunkStreamer {
-  constructor(map, ground, scene, flora, reach = 1, cliffs = null, yaw = 0) {
-    this.cliffModules = cliffs;
+  constructor(map, ground, scene, flora, reach = 1, yaw = 0) {
     this.yaw = yaw;
     this.reach = reach;
     this.map = map;
-    this.atlas = ground;
     this.scene = scene;
     this.flora = flora;
     this.mat = terrainMaterial(ground, map);
     this.CW = Math.ceil(map.W / CHUNK);
     this.CH = Math.ceil(map.H / CHUNK);
     this.built = new Map(); // chunk index -> mesh
-    this.pending = null; // { c, it }: a chunk being built over several frames
   }
 
   /** Chunks inside the view window: SIDE either side of Kael across the screen, AHEAD up it and BEHIND
@@ -51,48 +47,33 @@ export class ChunkStreamer {
 
   build(c) {
     if (this.built.has(c)) return;
-    if (this.pending?.c === c) this.pending = null;
-    this.add(c, buildTerrainChunk(this.map, this.atlas, this.mat, c % this.CW, Math.floor(c / this.CW)));
-  }
-
-  add(c, mesh) {
-    const stones = buildCliffs(mesh.userData.walls, this.cliffModules);
-    if (stones) mesh.add(stones);
+    const mesh = buildTerrainChunk(this.map, this.mat, c % this.CW, Math.floor(c / this.CW));
     this.scene.add(mesh);
     this.built.set(c, mesh);
   }
 
-  /** Work on chunks in `want` order until `ms` milliseconds are used up. */
+  /** Build chunks in `want` order until `ms` milliseconds are used up. */
   step(want, ms) {
     const t0 = performance.now();
-    while (performance.now() - t0 < ms) {
-      if (!this.pending) {
-        const c = want.find((w) => !this.built.has(w));
-        if (c === undefined) return;
-        this.pending = { c, it: buildTerrainChunkSteps(this.map, this.atlas, this.mat, c % this.CW, Math.floor(c / this.CW)) };
-      }
-      const r = this.pending.it.next();
-      if (r.done) {
-        this.add(this.pending.c, r.value);
-        this.pending = null;
-      }
+    for (const c of want) {
+      if (this.built.has(c)) continue;
+      this.build(c);
+      if (performance.now() - t0 > ms) return;
     }
   }
 
-  /** Rebuild one chunk's mesh (after a structure reshapes the ground). */
   dispose(m) {
     this.scene.remove(m);
     m.geometry.dispose();
-    m.traverse((o) => o.isInstancedMesh && o.dispose());
   }
 
+  /** Forget one chunk's mesh, so it is built again. */
   invalidate(c) {
     const m = this.built.get(c);
     if (m) {
       this.dispose(m);
       this.built.delete(c);
     }
-    if (this.pending?.c === c) this.pending = null;
   }
 
   /** Call every frame. `now` builds everything needed at once (first frame, teleports). */
@@ -106,11 +87,7 @@ export class ChunkStreamer {
       return da - db;
     });
     if (now) for (const c of want) this.build(c);
-    else {
-      // a half-built chunk that's no longer wanted (after a long sprint) is dropped
-      if (this.pending && !want.includes(this.pending.c)) this.pending = null;
-      this.step(want, FRAME_MS);
-    }
+    else this.step(want, FRAME_MS);
     this.flora.setActive([...want].sort((a, b) => a - b));
 
     // drop chunks well outside the window

@@ -9,7 +9,7 @@
 import * as THREE from "three";
 import { HOUSES, PX, WORLD_W, WORLD_H } from "../config.js";
 import { flatten, markSolid as markTiles, clearSolid as clearTiles, T, B } from "./heightmap.js";
-import { STONES } from "./textures.js";
+import { STONES } from "./stones.js";
 import { bannerTexture } from "./castle.js";
 import {
   ArchKit, stoneMaterial, buildMaterial, propsMaterial, bbox, placed, parapet, ringParapet, drum, disc, windowsAlong,
@@ -283,7 +283,7 @@ function column(c, x, z, h, o = {}) {
 }
 
 function fountainBasin(c, x, z) {
-  // the pixelfx fountain draws its own basin; block the tiles under it
+  // the fountain brings its own basin; block the tiles under it
   c.fx.push({ kind: "fountain", x, y: c.y + 0.02, z, cull: 30 });
   markSolid(c.map, x - 2, z - 1, x + 2, z + 1);
 }
@@ -573,7 +573,7 @@ function prepareSite(map, cx, cz, hw, bz, fz) {
   flatten(map, cx - hw + 1, cz - bz + 1, cx + hw - 1, cz + fz - 1, y, T.PAVE);
   flatten(map, cx - 4, cz + fz - 1, cx + 4, cz + fz + 3, y, T.PAVE);
   // the approach: a road stepping down (or up) half a unit at most per tile toward the valley road
-  let h = y;
+  let h = y, end = cz + fz + 6;
   for (let j = cz + fz + 4; j <= cz + fz + 20 && j < map.H; j++) {
     const orig = map.height[map.idx(cx, j)];
     const target = map.water[map.idx(cx, j)] ? Math.max(1, orig) : orig;
@@ -581,14 +581,17 @@ function prepareSite(map, cx, cz, hw, bz, fz) {
     for (let i = cx - 2; i <= cx + 2; i++) {
       const k = map.idx(i, j);
       map.height[k] = h;
+      if (map.type[k] !== T.ROAD) map.under[k] = map.water[k] ? g : map.type[k];
       map.type[k] = T.ROAD;
       map.water[k] = 0;
       map.bridge[k] = 0;
       map.forest[k] = 0;
       map.brush[k] = 0;
     }
-    if (Math.abs(orig - h) < 0.01 && j > cz + fz + 8) break;
+    end = j;
+    if (Math.abs(orig - h) < 0.2 && j > cz + fz + 8) break;
   }
+  map.stampRoad([[(cx + 0.5) / map.W, (cz + fz + 2) / map.H], [(cx + 0.5) / map.W, (end + 1) / map.H]]);
   return y;
 }
 
@@ -656,53 +659,20 @@ export function buildFortresses(map, scene) {
   return { group, list: out };
 }
 
-// ---- bridges: the Blender deck, rail, post and pile pieces (tools/blender/kit.py), instanced ----------
+// ---- bridges: humped stone bridges built to measure in Blender (tools/blender/scenery.py) ----------------
 
 export function buildBridges(map, scene, kit) {
-  const deckY = 1.0; // the walking surface
-  const isB = (i, j) => map.inside(i, j) && map.bridge[map.idx(i, j)];
-  const openWater = (i, j) => map.inside(i, j) && map.water[map.idx(i, j)] && !map.bridge[map.idx(i, j)];
-  const put = { deck: [], rail: [], post: [], pile: [] };
-  const posts = new Set();
-  const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
-  const at = (list, x, z, yaw, variant = 0) => list.push([new THREE.Matrix4().compose(new THREE.Vector3(x, deckY, z), q.setFromAxisAngle(up, yaw).clone(), one), variant]);
-  for (let j = 0; j < map.H; j++)
-    for (let i = 0; i < map.W; i++) {
-      if (!isB(i, j)) continue;
-      const eastWest = isB(i - 1, j) || isB(i + 1, j);
-      // planks lie across the way over: a quarter turn on bridges that run east-west
-      at(put.deck, i + 0.5, j + 0.5, eastWest ? Math.PI / 2 : 0, (i * 7 + j * 3) % 3);
-      for (const [di, dj] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-        if (!openWater(i + di, j + dj)) continue;
-        const ex = i + 0.5 + di * 0.44, ez = j + 0.5 + dj * 0.44;
-        at(put.rail, ex, ez, di === 0 ? 0 : Math.PI / 2);
-        // a post at each end of the rail (shared between neighbours), a pile under every other one
-        const ends = di === 0 ? [[i, ez], [i + 1, ez]] : [[ex, j], [ex, j + 1]];
-        for (const [px, pz] of ends) {
-          const key = `${px.toFixed(2)},${pz.toFixed(2)}`;
-          if (posts.has(key)) continue;
-          posts.add(key);
-          at(put.post, px, pz, 0);
-          if ((Math.round(px) + Math.round(pz)) % 2 === 0) at(put.pile, px, pz, 0);
-        }
-      }
-    }
-  if (!put.deck.length) return null;
-  const mat = new THREE.MeshLambertMaterial({ map: kit.atlas, vertexColors: true });
+  const mat = new THREE.MeshLambertMaterial({ map: kit.atlas, vertexColors: true, side: THREE.DoubleSide });
   const group = new THREE.Group();
-  for (const [kind, list] of Object.entries(put)) {
-    const geos = kit.bridge[kind];
-    if (!geos?.length || !list.length) continue;
-    geos.forEach((geo, v) => {
-      const mine = list.filter(([, variant]) => variant % geos.length === v);
-      if (!mine.length) return;
-      const im = new THREE.InstancedMesh(geo, mat, mine.length);
-      mine.forEach(([mm], k) => im.setMatrixAt(k, mm));
-      im.castShadow = im.receiveShadow = true;
-      im.computeBoundingSphere();
-      group.add(im);
-    });
-  }
+  map.bridges.forEach((br, n) => {
+    const geo = kit.bridges[n];
+    if (!geo) return console.warn("no model for bridge", n, "- run tools/blender/export_world.mjs and kit.py");
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(br.x, 0, br.z);
+    m.rotation.y = -Math.atan2(br.dz, br.dx);
+    m.castShadow = m.receiveShadow = true;
+    group.add(m);
+  });
   scene.add(group);
   return group;
 }

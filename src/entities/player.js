@@ -1,15 +1,14 @@
 // Kael: arrow keys to walk, Space to sprint (drains stamina), Z to jump (up ledges too high to step onto),
 // tile collision with step-up limits, a rigged 3D model that turns smoothly toward where it walks, a soft
 // contact shadow plus a real cast shadow, and dust kicked up when sprinting. Footsteps, jumps and landings
-// are queued in `events` for the sound. The old sprite sheet is kept only for the HUD portrait.
+// are queued in `events` for the sound.
 
 import * as THREE from "three";
-import { buildHeroSheet } from "./heroSprite.js";
 import { buildPerson, animatePerson } from "./models.js";
-import { PLAYER } from "../config.js";
+import { PLAYER, xpToNext } from "../config.js";
 import { T } from "../world/heightmap.js";
 
-const STEP = 0.55; // highest ledge you can walk up or down
+const STEP = 0.45; // the most the ground may rise or fall across Kael's own width: steeper needs a jump
 const JUMP_V = 8.6; // take-off speed: clears ledges about 1.4 high
 const GRAVITY = 26;
 
@@ -68,11 +67,8 @@ export class Player {
     this.jumpHeld = false;
     this.events = []; // { type: "step" | "jump" | "land", surface, hard } // in battle: { row, col, dx (screen px), dz (tiles), tilt } set by the fight
 
-    // the sprite sheet still paints the HUD and battle portraits
-    this.sheetCanvas = buildHeroSheet().canvas;
-
-    this.model = buildPerson({ kind: "kael", primary: "#b8262c", dark: "#5c1014", skin: 0, seed: 7 });
-    this.model.root.scale.setScalar(1.05);
+    this.model = buildPerson({ kind: "kael", primary: "#b8262c", dark: "#5c1014" });
+    this.model.root.scale.setScalar(1.04);
     scene.add(this.model.root);
     this.heading = Math.PI; // eased facing angle (0 = toward the camera)
     this.walkPhase = 0;
@@ -101,17 +97,15 @@ export class Player {
     this.place();
   }
 
+  /** The height Kael would stand at, or null where nobody can: walls, water, lava, a bridge's parapet. */
   groundAt(x, z) {
     const i = Math.floor(x), j = Math.floor(z);
     const m = this.map;
     if (!m.inside(i, j)) return null;
-    const k = m.idx(i, j);
-    if (m.solid[k]) return null;
-    if (m.bridge[k]) return 1.0;
-    // the ground here may belong to a neighbouring tile (natural edges): stand on whatever is drawn
-    const s = m.surfaceSrc(x, z);
-    if (m.water[s] || m.solid[s]) return null;
-    return m.height[s];
+    const deck = m.deckAt(x, z);
+    if (deck !== null) return deck === Infinity ? null : deck;
+    if (m.solid[m.idx(i, j)] || m.wet(x, z)) return null;
+    return m.heightAt(x, z);
   }
 
   canStand(x, z, fromH) {
@@ -129,7 +123,7 @@ export class Player {
     const i = Math.floor(this.pos.x), j = Math.floor(this.pos.z), m = this.map;
     if (!m.inside(i, j)) return "dirt";
     const k = m.idx(i, j);
-    if (m.bridge[k]) return "wood";
+    if (m.deckAt(this.pos.x, this.pos.z) !== null) return "wood";
     return SURFACE[m.type[k]] ?? "dirt";
   }
 
@@ -250,6 +244,11 @@ export class Player {
     d.m.visible = true;
     d.m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
     d.m.position.set(this.pos.x + (Math.random() - 0.5) * 0.3, this.pos.y + 0.08, this.pos.z + (Math.random() - 0.5) * 0.2);
+  }
+
+  /** Experience to the next level. */
+  get xpNeeded() {
+    return xpToNext(this.level);
   }
 
   /** Light the whole model up for a hit (battle). */

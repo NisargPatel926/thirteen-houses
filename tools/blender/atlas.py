@@ -42,11 +42,11 @@ NEEDLE_COLS = {
     "snowpine": ["#183e36", "#22503e", "#2e6446", "#427a52", "#62945e"],
 }
 GRASS_COLS = {
-    "grass": ["#2e5018", "#4a7424", "#6c9a30", "#94bc44", "#bcd668"],
-    "grassDry": ["#5a5020", "#7e7028", "#a89034", "#cab04a", "#e4d078"],
-    "grassFrost": ["#3a5050", "#587070", "#7e9494", "#a8bcbc", "#dce8ec"],
-    "grassAsh": ["#26201e", "#3a302c", "#52443c", "#6e5c50", "#8c7a6a"],
-    "grassRed": ["#5a2814", "#7e3a1c", "#a45228", "#c87038", "#e09858"],
+    "grass": ["#34481a", "#526a20", "#78862a", "#a09c38", "#c8b850"],
+    "grassDry": ["#5e4c1a", "#8a6c20", "#b48e2a", "#d4ac3c", "#ecce6a"],
+    "grassFrost": ["#6a5a72", "#8c7c98", "#b0a2bc", "#d4c6d8", "#f6ecf4"],
+    "grassAsh": ["#2a1420", "#44202e", "#6a2c3a", "#94404a", "#c85c50"],
+    "grassRed": ["#3e5018", "#5e7422", "#88922e", "#b4aa40", "#dcc864"],
 }
 
 
@@ -147,13 +147,13 @@ def needle_spray(name, rng):
     if snow:
         # snow lies in soft lumps over the twigs
         for (x, y, z) in snow_pts + stem[::2]:
-            if rng.random() < 0.22:
-                r = rng.uniform(0.02, 0.034)
+            if rng.random() < 0.62:
+                r = rng.uniform(0.026, 0.046)
                 m = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=r)
                 for v in m["verts"]:
                     v.co = Vector((v.co.x * 1.4 + x + rng.uniform(-0.02, 0.02), v.co.y * 1.4 + y, v.co.z * 0.35 + z + 0.09))
                 fs = {f for v in m["verts"] for f in v.link_faces}
-                painted += [(f, srgb("#e4ecf6")) for f in fs]
+                painted += [(f, srgb("#f2ecf6")) for f in fs]
     return bm, painted
 
 
@@ -250,12 +250,15 @@ def bleed(img, steps=24):
     return Image.fromarray(np.concatenate([out, al[..., None]], -1).clip(0, 255).astype(np.uint8), "RGBA")
 
 
-def build(out_png, tmp):
+def build(out_png, tmp, only=None):
     os.makedirs(tmp, exist_ok=True)
     atlas = Image.new("RGBA", (CELL * GRID, CELL * GRID), (0, 0, 0, 0))
     for i, name in enumerate(CELLS):
         rng = random.Random(1000 + i)
         path = os.path.join(tmp, f"cell_{name}.png")
+        if only and name not in only and os.path.exists(path):
+            atlas.paste(bleed(Image.open(path).convert("RGBA")), ((i % GRID) * CELL, (i // GRID) * CELL))
+            continue
         if name in LEAF_COLS:
             paint_and_render(name, *leaf_cluster(name, rng), path)
         elif name in NEEDLE_COLS:
@@ -281,4 +284,5 @@ def uv_rect(name):
 
 if __name__ == "__main__":
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-    build(os.path.join(root, "public", "models", "foliage.png"), os.path.join(root, "tools", "blender", ".cache"))
+    # python3 atlas.py [cells...]: re-render only those cells (the rest come from the cache)
+    build(os.path.join(root, "public", "models", "foliage.png"), os.path.join(root, "tools", "blender", ".cache"), sys.argv[1:] or None)

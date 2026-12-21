@@ -1,44 +1,39 @@
-// The wild beasts of the valley: stats, where they live, and the 3D model each one wears in a fight (see
-// entities/models.js: a body shape and a six-colour ramp; recoloured kinds share a shape). The painted
-// side-on sprites in ./art/ are kept for the small portraits in the turn-order bar.
+// The wild beasts of the valley: stats, where they live, and the model each one wears in a fight (see
+// entities/models.js: a body shape and a six-colour coat; recoloured kinds share a shape). Their portraits are
+// in public/models/portraits, named after the kind.
 
 import { B } from "../world/heightmap.js";
-import { draw as boar } from "./art/boar.js";
-import { draw as wolf } from "./art/wolf.js";
-import { draw as lynx } from "./art/lynx.js";
-import { draw as bear } from "./art/bear.js";
-import { draw as ram } from "./art/ram.js";
-import { draw as scorpion } from "./art/scorpion.js";
 
 // ---- roster ------------------------------------------------------------------------------------------
 
+// coats, darkest first (the same as RAMPS in tools/blender/creatures.py, which paints the portraits)
 const R = {
-  boar: ["#1e1216", "#3a2420", "#5a3a2c", "#7a5038", "#9a6a46", "#b88658"],
-  ashhog: ["#100c10", "#221a1e", "#3a2a2a", "#583a30", "#8a4a2a", "#d0702c"],
-  wolf: ["#16141e", "#2a2832", "#44404a", "#625c62", "#86807e", "#b0a89e"],
-  frostwolf: ["#2a3448", "#46566c", "#6a7c92", "#94a6b8", "#c0ced8", "#eaf0f4"],
-  lynx: ["#2a1a14", "#4a3020", "#6e4a2c", "#946a3c", "#bc9054", "#dcb878"],
-  sandlynx: ["#3a2014", "#5e341c", "#8a5228", "#b47636", "#d89c4e", "#f0c47a"],
-  bear: ["#120c0c", "#24181a", "#3a2622", "#56382c", "#744c38", "#946648"],
-  snowbear: ["#3a4050", "#5a6272", "#828a98", "#aab2bc", "#d0d6dc", "#f2f4f6"],
-  wool: ["#6a6058", "#8a8076", "#aaa094", "#c8bfb2", "#e2dacc", "#f6f0e4"],
-  scorpion: ["#1a0c0c", "#3a1614", "#5e221a", "#8a3420", "#b4502a", "#d8783a"],
-  cinder: ["#0c0a0e", "#1c161c", "#2e2228", "#4a2c2a", "#7a3a24", "#c86a2a"],
+  boar: ["#1c1210", "#382420", "#58392a", "#7a5238", "#9c7048", "#bd9464"],
+  ashhog: ["#0a080a", "#161216", "#262024", "#3a2c2a", "#8a4422", "#f07c2a"],
+  wolf: ["#17161c", "#2c2a30", "#4a4648", "#6c6662", "#958c82", "#c4b8a8"],
+  frostwolf: ["#364254", "#566678", "#7e8fa2", "#a8b6c4", "#d0dae2", "#f2f6f8"],
+  lynx: ["#2a1a12", "#50341f", "#7c5230", "#a47844", "#c89e66", "#eacfa0"],
+  sandlynx: ["#4a2a16", "#74441f", "#a0662e", "#c88a40", "#e4b060", "#f8dca0"],
+  bear: ["#120c0a", "#261a16", "#402a20", "#5c3e2c", "#7a563c", "#9a7450"],
+  snowbear: ["#6a6a74", "#8e8e96", "#b0b0b4", "#ccccca", "#e4e2dc", "#f8f6f0"],
+  ram: ["#5a5048", "#7e7468", "#a4988a", "#c6bbaa", "#e0d6c6", "#f4eee2"],
+  scorpion: ["#1a0c0a", "#3a1812", "#5e281a", "#8a4024", "#b4622e", "#d88c44"],
+  cinderscorp: ["#0a080c", "#19141a", "#2a2026", "#46292a", "#7a3a24", "#d06a28"],
 };
 
-/** Each kind: stats at level 1, guard (break shield) points, XP, its art and where it lives. */
+/** Each kind: stats at level 1, guard (break shield) points, experience, its model and what its attack is called. */
 export const BEASTS = {
-  boar: { name: "BOAR", hp: 30, atk: 8, def: 3, spd: 5, guard: 2, xp: 10, art: () => boar(R.boar), model: ["boar", R.boar], verb: "GORES" },
-  ashhog: { name: "CINDERHOG", hp: 36, atk: 10, def: 4, spd: 5, guard: 3, xp: 15, art: () => boar(R.ashhog), model: ["boar", R.ashhog, { eye: "#ff8a30" }], verb: "GORES" },
-  wolf: { name: "WOLF", hp: 24, atk: 8, def: 2, spd: 9, guard: 2, xp: 12, art: () => wolf(R.wolf), model: ["wolf", R.wolf], verb: "BITES" },
-  frostwolf: { name: "FROST WOLF", hp: 30, atk: 10, def: 3, spd: 10, guard: 2, xp: 16, art: () => wolf(R.frostwolf), model: ["wolf", R.frostwolf, { eye: "#8ad8ff" }], verb: "BITES" },
-  lynx: { name: "LYNX", hp: 22, atk: 10, def: 2, spd: 12, guard: 1, xp: 14, art: () => lynx(R.lynx), model: ["lynx", R.lynx], verb: "CLAWS" },
-  sandlynx: { name: "DUNE LYNX", hp: 26, atk: 11, def: 2, spd: 12, guard: 2, xp: 17, art: () => lynx(R.sandlynx, "#5e2a14"), model: ["lynx", R.sandlynx], verb: "CLAWS" },
-  bear: { name: "BEAR", hp: 60, atk: 13, def: 5, spd: 3, guard: 4, xp: 30, art: () => bear(R.bear), model: ["bear", R.bear], verb: "MAULS" },
-  snowbear: { name: "ICE BEAR", hp: 70, atk: 14, def: 6, spd: 3, guard: 4, xp: 36, art: () => bear(R.snowbear), model: ["bear", R.snowbear], verb: "MAULS" },
-  ram: { name: "CRAG RAM", hp: 32, atk: 9, def: 5, spd: 6, guard: 3, xp: 15, art: () => ram(R.wool), model: ["ram", R.wool], verb: "RAMS" },
-  scorpion: { name: "SCORPION", hp: 28, atk: 10, def: 6, spd: 7, guard: 3, xp: 18, art: () => scorpion(R.scorpion), model: ["scorpion", R.scorpion], verb: "STINGS" },
-  cinderscorp: { name: "ASH SCORPION", hp: 32, atk: 11, def: 7, spd: 7, guard: 3, xp: 22, art: () => scorpion(R.cinder), model: ["scorpion", R.cinder], verb: "STINGS" },
+  boar: { name: "Boar", plural: "boars", hp: 30, atk: 8, def: 3, spd: 5, guard: 2, xp: 10, model: ["boar", R.boar], verb: "gores" },
+  ashhog: { name: "Cinderhog", plural: "cinderhogs", hp: 36, atk: 10, def: 4, spd: 5, guard: 3, xp: 15, model: ["boar", R.ashhog, { eye: "#ff8a30" }], verb: "gores" },
+  wolf: { name: "Wolf", plural: "wolves", hp: 24, atk: 8, def: 2, spd: 9, guard: 2, xp: 12, model: ["wolf", R.wolf], verb: "bites" },
+  frostwolf: { name: "Frost wolf", plural: "frost wolves", hp: 30, atk: 10, def: 3, spd: 10, guard: 2, xp: 16, model: ["wolf", R.frostwolf, { eye: "#8ad8ff" }], verb: "bites" },
+  lynx: { name: "Lynx", plural: "lynxes", hp: 22, atk: 10, def: 2, spd: 12, guard: 1, xp: 14, model: ["lynx", R.lynx], verb: "claws" },
+  sandlynx: { name: "Dune lynx", plural: "dune lynxes", hp: 26, atk: 11, def: 2, spd: 12, guard: 2, xp: 17, model: ["lynx", R.sandlynx], verb: "claws" },
+  bear: { name: "Bear", plural: "bears", hp: 60, atk: 13, def: 5, spd: 3, guard: 4, xp: 30, model: ["bear", R.bear], verb: "mauls" },
+  snowbear: { name: "Ice bear", plural: "ice bears", hp: 70, atk: 14, def: 6, spd: 3, guard: 4, xp: 36, model: ["bear", R.snowbear], verb: "mauls" },
+  ram: { name: "Crag ram", plural: "crag rams", hp: 32, atk: 9, def: 5, spd: 6, guard: 3, xp: 15, model: ["ram", R.ram], verb: "rams" },
+  scorpion: { name: "Scorpion", plural: "scorpions", hp: 28, atk: 10, def: 6, spd: 7, guard: 3, xp: 18, model: ["scorpion", R.scorpion], verb: "stings" },
+  cinderscorp: { name: "Ash scorpion", plural: "ash scorpions", hp: 32, atk: 11, def: 7, spd: 7, guard: 3, xp: 22, model: ["scorpion", R.cinderscorp], verb: "stings" },
 };
 
 // who lives where: [kind, weight]
@@ -69,18 +64,15 @@ export function rollEncounter(biome, forested, distFromHome, rnd = Math.random) 
   return pack.map((kind) => makeBeast(kind, level));
 }
 
-const ART = {};
 export function makeBeast(kind, level = 1) {
   const b = BEASTS[kind];
   const s = 1 + 0.18 * (level - 1);
-  ART[kind] ??= b.art();
   return {
-    kind, level, name: b.name, verb: b.verb,
+    kind, level, name: b.name, plural: b.plural, verb: b.verb,
     maxHp: Math.round(b.hp * s), hp: Math.round(b.hp * s),
     atk: Math.round(b.atk * s), def: Math.round(b.def * (1 + 0.1 * (level - 1))), spd: b.spd + Math.floor(level / 3),
     guard: b.guard, maxGuard: b.guard, broken: 0,
     xp: Math.round(b.xp * s),
-    art: ART[kind],
     model: b.model,
   };
 }
