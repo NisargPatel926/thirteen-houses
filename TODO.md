@@ -1,13 +1,7 @@
 # Thirteen Houses: TODO
 
-## Story (to figure out later)
-- [ ] **Write the story.** High level: Kael is dropped into the Proving, a brutal trial in a
-      Martian canyon where the thirteen houses fight for control of the valley. Kael is sorted into
-      House Mars. The goal is to conquer every other house.
-- [ ] Opening sequence: the drop, the sorting, first night in Castra Martis
-- [ ] Rival house leaders, allies within House Mars, betrayals
-- [ ] Who runs the Proving and watches from above (the floating citadel on the reference map)
-- [ ] Ending: what happens once all thirteen standards fly over Castra Martis
+## Story and campaign
+- [ ] Draft plan for review: [docs/GAME_PLAN.md](docs/GAME_PLAN.md) (story, houses, sieges, diplomacy, milestones)
 
 ## Sorting
 - [ ] Sorting ceremony: questions or trials that place the player in one of the 13 houses
