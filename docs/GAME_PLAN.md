@@ -1,6 +1,6 @@
-# Thirteen Houses: campaign plan
+# Thirteen Houses: The Culling. Campaign plan
 
-Status: draft for review. Nothing here is built yet. Numbers are starting points for tuning.
+Status: draft for review. The title card and save slots are built; the rest is not. Numbers are starting points for tuning.
 
 An original story and cast, set in the valley the game already has. It covers: a sorting, House Mars as a
 found family, an ally in House Minerva, a rival who plays the same game better than you, overseers who
@@ -242,7 +242,7 @@ The world, castles, fights, sound and interface stay. New code is mostly data an
 | New | Purpose |
 |---|---|
 | `src/game/state.js` | One plain object for the whole campaign, so saving is simple |
-| `src/game/save.js` | Three slots and autosave at dawn, with versions |
+| `src/game/save.js` (built) | Three versioned slots with autosave; grows to hold the campaign |
 | `src/game/houses.js`, `turn.js` | House state and the dawn turn, with no graphics so it can be tested alone |
 | `src/game/quests.js`, `src/story/` | Quests and dialogue as data, checked for dead ends |
 | `src/game/siege.js`, `items.js`, `skills.js` | Rules for each system |
@@ -258,7 +258,7 @@ One pull request each, playable at the end of each.
 
 | # | Milestone | Playable result |
 |---|---|---|
-| 1 | **Foundations** | Saves, day clock, journal, conversations; the opening and the sorting |
+| 1 | **Foundations** | Day clock, journal, conversations; the opening and the sorting (title card and saves are done) |
 | 2 | **Gather and grow** | Resources, pack, weapons, base building, levels and paths |
 | 3 | **Party and people** | Companions, human enemies, weaknesses, bonds; Act 1 up to Ceres |
 | 4 | **Diplomacy and siege** | Dawn turn, parley, trade, full siege of Ceres; Act 1 complete |
