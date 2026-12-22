@@ -1,24 +1,22 @@
 // The battle stage: fights happen right where Kael stood, in the lit 3D world. The beasts are rigged 3D
 // models set down to Kael's left (west), facing east, lit by the sun and the fires and casting shadows.
 // Kael keeps their place and turns to face them. The camera frames both sides; the HUD effects and plates are
-// placed by projecting world positions to the internal-resolution screen.
+// placed by projecting world positions to the fight's screen units.
 
 import * as THREE from "three";
 import { buildBeast, animateBeast } from "../entities/models.js";
 
-/** Portrait sprites: each art pixel covers this many HUD pixels. */
-export const BEAST_SCALE = 1;
 /** Beasts are built life-size; in a fight they're shown this much larger so they read against Kael. */
-const BEAST_SIZE = 1.9;
+const BEAST_SIZE = 1.45;
 
 // beasts stand in a loose staggered group: [dx, dz] in tiles from Kael
 const SLOTS = [
-  [[-10.5, 0]],
-  [[-13.5, -1.8], [-9, 1.6]],
-  [[-13.5, -2.6], [-8.5, 0.2], [-15.5, 2.2]],
+  [[-8.2, 0.2]],
+  [[-10.6, -1.7], [-7.2, 1.5]],
+  [[-10.4, -2.4], [-6.8, 0.4], [-11.8, 2.2]],
 ];
 // how far left of Kael the camera looks: Kael lands about three quarters across the screen
-const FRAME_DX = -7;
+const FRAME_DX = -5;
 
 export class BattleStage {
   constructor(scene, pitch, map, camera, flora) {
@@ -35,7 +33,7 @@ export class BattleStage {
     this.v2 = new THREE.Vector3();
   }
 
-  /** HUD pixels per world unit around the stage (for turning screen offsets into world ones). */
+  /** Screen units per world unit around the stage (for turning screen offsets into world ones). */
   ppu(W, H) {
     if (!W || !H) return 11;
     const c = this.center;
@@ -52,7 +50,9 @@ export class BattleStage {
     const slots = SLOTS[enemies.length - 1] ?? SLOTS[0];
     enemies.forEach((e, k) => {
       const [dx, dz] = slots[k] ?? slots[0];
-      const x = P.x + dx, z = P.z + dz;
+      // nearer to Kael if that spot is in the water
+      const near = [1, 0.85, 0.7, 0.55, 0.45].find((q) => !this.map.wet(P.x + dx * q, P.z + dz)) ?? 1;
+      const x = P.x + dx * near, z = P.z + dz;
       // stand on the ground there, unless it drops away (water, a cliff): then on Kael's level
       let y = this.map.heightAt(x, z);
       if (!(Math.abs(y - P.y) < 1.6)) y = P.y;
@@ -73,14 +73,13 @@ export class BattleStage {
       this.beasts.push(e);
     });
     // frame the two sides, and clear the grass and trees off the field so nobody fights hidden in it
-    this.center.set(P.x + FRAME_DX, P.y + 1, P.z - 0.2);
-    this.flora?.setClear({ x0: P.x - 19, x1: P.x + 2, z0: P.z - 3.6, z1: P.z + 5 });
+    this.center.set(P.x + FRAME_DX, P.y + 1, P.z + 0.3);
+    this.flora?.setClear({ x0: P.x - 15, x1: P.x + 2, z0: P.z - 3.6, z1: P.z + 5 });
   }
 
   close() {
     for (const e of this.beasts) {
-      e.world.mesh.traverse((o) => o.isMesh && o.geometry.dispose());
-      e.world.model.mat.dispose();
+      e.world.model.dispose();
       e.world.shadow.geometry.dispose();
       e.world.shadow.material.dispose();
     }
@@ -89,7 +88,7 @@ export class BattleStage {
     this.flora?.setClear(null);
   }
 
-  /** Pose the beasts for the fight: offsets (HUD pixels), runs, lunges, hit flinches, fades, a broken slump. */
+  /** Pose the beasts for the fight: offsets (screen units), runs, lunges, hit flinches, fades, a broken slump. */
   sync(t, dt = 0.016, ppu = 11) {
     for (const e of this.beasts) {
       const W = e.world;
@@ -124,9 +123,9 @@ export class BattleStage {
     }
   }
 
-  /** World position to internal-resolution screen pixels. */
+  /** World position to the fight's screen units. */
   project(x, y, z, W, H) {
     const v = this.v.set(x, y, z).project(this.camera);
-    return { x: Math.round(((v.x + 1) / 2) * W), y: Math.round(((1 - v.y) / 2) * H) };
+    return { x: ((v.x + 1) / 2) * W, y: ((1 - v.y) / 2) * H };
   }
 }

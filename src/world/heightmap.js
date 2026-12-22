@@ -1,11 +1,12 @@
-// The Proving as a tile grid: height (in 0.5 steps, so slopes read as diorama terraces), ground type,
-// water, shrubbery and what blocks movement. The layout keeps the reference map's bones (a canyon rim to
-// the north, the wolf mesa beneath it, two rivers meeting mid-valley and running south-east to the sea)
-// and fills the larger valley with biomes: snowy peaks and tundra to the north-west, boreal highlands to
-// the north-east, ash badlands around the forge, red dunes around the sun temple, rolling downs and small
-// mountain ranges in between.
+// The Proving as a tile grid plus a smooth ground surface. Each tile has a target height, a ground type,
+// water, shrubbery and what blocks movement; settle() then lays one continuous surface over the tiles (two
+// samples to a tile), so the valley rolls in broad slopes, river beds sink below their banks and only the
+// levelled sites of buildings stay flat. The layout: a canyon rim to the north, the wolf mesa beneath it,
+// two rivers meeting mid-valley and running south-east to the sea, snowy peaks and tundra to the
+// north-west, boreal highlands to the north-east, lava fields around the forge, golden dunes around the
+// sun temple, autumn valley everywhere between.
 
-import { WORLD_W, WORLD_H, HOUSES } from "../config.js";
+import { WORLD_W, WORLD_H, HOUSES, WATER_LEVEL } from "../config.js";
 import { fbm, valueNoise, clamp, smoothstep, hash2 } from "../util/rng.js";
 
 export const T = {
@@ -34,9 +35,9 @@ const W = WORLD_W, H = WORLD_H;
 
 // Rivers as polylines in map space (u, v in 0..1), with half-widths in tiles.
 export const RIVERS = [
-  { pts: [[0.36, 0.045], [0.38, 0.12], [0.4, 0.19], [0.44, 0.27], [0.5, 0.36], [0.55, 0.42]], w: 2.2 },
-  { pts: [[0.7, 0.045], [0.68, 0.12], [0.66, 0.19], [0.63, 0.27], [0.58, 0.37], [0.55, 0.42]], w: 2.2 },
-  { pts: [[0.55, 0.42], [0.6, 0.52], [0.66, 0.6], [0.74, 0.67], [0.8, 0.74], [0.86, 0.8], [0.9, 0.86]], w: 3.4 },
+  { pts: [[0.36, 0.045], [0.38, 0.12], [0.4, 0.19], [0.44, 0.27], [0.5, 0.36], [0.55, 0.42]], w: 3 },
+  { pts: [[0.7, 0.045], [0.68, 0.12], [0.66, 0.19], [0.63, 0.27], [0.58, 0.37], [0.55, 0.42]], w: 3 },
+  { pts: [[0.55, 0.42], [0.6, 0.52], [0.66, 0.6], [0.74, 0.67], [0.8, 0.74], [0.86, 0.8], [0.9, 0.86]], w: 4.3 },
 ];
 
 // Roads between the strongholds, polylines in map space. They cut passes through hills and ranges and
@@ -62,6 +63,14 @@ export const ROADS = [
   [[0.32, 0.43], [0.2, 0.48], hv("mercury")],
 ];
 
+// Lava rivers in the forge country: down from the volcano, around the Anvil. Half-widths in tiles.
+export const LAVA = [
+  { pts: [[0.282, 0.722], [0.3, 0.705], [0.318, 0.69], [0.33, 0.665], [0.338, 0.64], [0.345, 0.615]], w: 3 },
+  { pts: [[0.318, 0.69], [0.336, 0.705], [0.352, 0.722], [0.36, 0.742]], w: 2.6 },
+  { pts: [[0.338, 0.64], [0.32, 0.63], [0.3, 0.632]], w: 2.3 },
+];
+export const VOLCANO = { u: 0.28, v: 0.715, r: 0.035 };
+
 // The wolf mesa House Mars stands on, in tiles, and the ramp down from its gate.
 const mars = HOUSES.find((h) => h.id === "mars");
 export const MESA = { cx: Math.round(mars.u * W), cz: Math.round(mars.v * H), rx: 32, rz: 19, h: 4 };
@@ -79,15 +88,20 @@ const RANGES = [
 
 // Named regions for the banner when you walk into one (checked in order).
 export const REGIONS = [
-  { name: "THE WOLF'S RIM", sub: "CANYON HEIGHTS", test: (u, v, b, h) => v < 0.07 },
-  { name: "THE FROSTPEAKS", sub: "THE HIGH SNOWS", test: (u, v, b, h) => b === B.SNOW && u < 0.5 },
-  { name: "THE PALE TUNDRA", sub: "WIND AND FROST", test: (u, v, b) => b === B.COLD && u < 0.5 },
-  { name: "THE BOREAL HEIGHTS", sub: "PINE AND SNOW", test: (u, v, b) => (b === B.COLD || b === B.SNOW) && u >= 0.5 },
-  { name: "THE EMBERWASTE", sub: "ASH AND BASALT", test: (u, v, b) => b === B.ASH },
-  { name: "THE SUNSCORCH DUNES", sub: "RED SANDS", test: (u, v, b) => b === B.DESERT },
-  { name: "THE ROLLING DOWNS", sub: "HILL COUNTRY", test: (u, v, b, h) => h >= 2 && h < 4 },
-  { name: "THE GREENREACH", sub: "THE VALLEY FLOOR", test: () => true },
+  { name: "The Wolf's Rim", sub: "Canyon heights", test: (u, v, b, h) => v < 0.07 },
+  { name: "The Nightwood", sub: "Under Pluto's shadow", test: (u, v) => nightAt(u, v) > 0.45 },
+  { name: "The Frostpeaks", sub: "The high snows", test: (u, v, b, h) => b === B.SNOW && u < 0.5 },
+  { name: "The Pale Tundra", sub: "Deep winter", test: (u, v, b) => b === B.COLD && u < 0.5 },
+  { name: "The Boreal Heights", sub: "Pine and snow", test: (u, v, b) => (b === B.COLD || b === B.SNOW) && u >= 0.5 },
+  { name: "The Emberwaste", sub: "Lava fields", test: (u, v, b) => b === B.ASH },
+  { name: "The Sunscorch Dunes", sub: "Oasis country", test: (u, v, b) => b === B.DESERT },
+  { name: "The Greatwood", sub: "Diana's forest", test: (u, v) => woodAt(u, v) > 0.4 },
+  { name: "The Rolling Downs", sub: "Hill country", test: (u, v, b, h) => h >= 1.9 && h < 4 },
+  { name: "The Greenreach", sub: "Autumn valley", test: () => true },
 ];
+/** How deep into Pluto's night a map point is (0..1), and how deep into Diana's dusky wood. */
+export const nightAt = (u, v) => clamp((1 - ellipse(u, v, 0.39, 0.815, 0.085, 0.08)) * 2.2);
+export const woodAt = (u, v) => clamp((1 - ellipse(u, v, 0.765, 0.43, 0.085, 0.085)) * 2.2);
 
 function segDist(px, py, ax, ay, bx, by) {
   const dx = bx - ax, dy = by - ay;
@@ -115,7 +129,7 @@ function ellipse(u, v, cu, cv, ru, rv) {
   return Math.sqrt(x * x + y * y);
 }
 
-const q = (h, step = 0.5) => Math.round(h / step) * step;
+const q = (h) => h;
 
 // climate masks (0 outside, rising inside), wobbled by noise at the edges
 function climate(u, v, i, j) {
@@ -159,10 +173,10 @@ export function buildHeightmap() {
       for (const [hu, hvv] of housePos) nearHouse = Math.min(nearHouse, Math.hypot(u - hu, (v - hvv) * 0.78));
       const calm = smoothstep(0.03, 0.06, nearHouse);
 
-      // rolling downs: broad terraced swells across the valley floor
+      // rolling downs: broad swells across the valley floor
       const swell = fbm(i * 0.016, j * 0.016, 61);
-      if (swell > 0.5) h += q(Math.min(3, (swell - 0.5) * 14) * calm, 0.5);
-      else h += fbm(i * 0.035, j * 0.035, 7) > 0.63 ? 0.5 : 0;
+      h += smoothstep(0.5, 0.74, swell) * 2.4 * calm;
+      h += smoothstep(0.55, 0.8, fbm(i * 0.035, j * 0.035, 7)) * 0.5 * calm;
 
       // north canyon rim: a high red plateau with a broken cliff edge
       const rim = 0.05 + 0.022 * fbm(i * 0.04, 0, 5) - 0.012 * Math.exp(-Math.pow((u - 0.5) / 0.06, 2));
@@ -220,10 +234,10 @@ export function buildHeightmap() {
       const plutoHill = 1 - ellipse(u, v, 0.39, 0.765, 0.045, 0.03);
       if (plutoHill > 0) h = Math.max(h, 1 + q(smoothstep(0, 0.5, plutoHill) * 5, 1));
 
-      // red dunes: ripples of half-step crests
+      // red dunes: long low crests
       if (b === B.DESERT) {
         const crest = Math.sin(i * 0.22 + j * 0.08 + fbm(i * 0.03, j * 0.03, 81) * 9);
-        h = Math.max(h, 1 + (crest > 0.55 ? 1 : crest > -0.1 ? 0.5 : 0));
+        h = Math.max(h, 1 + smoothstep(-0.6, 1, crest) * 0.75 * calm);
       }
 
       // the wolf mesa: flat top, sheer sides, a broken skirt of rock
@@ -288,28 +302,53 @@ export function buildHeightmap() {
         height[k] = 0;
         type[k] = T.RIVERBED;
         if (!water[k]) water[k] = 1;
-      } else if (dd < r.w + 1.6 && !water[k] && height[k] <= 2) {
-        height[k] = 0.5;
-        type[k] = biome[k] === B.COLD ? T.TUNDRA : T.SAND;
-      }
+      } else if (dd < r.w + 1.6 && !water[k] && height[k] <= 2) height[k] = 0.75;
     });
   }
 
+  // lava rivers in the forge country, and the lake in the volcano's crater
+  const lava = new Uint8Array(N); // 1: molten (also marked as water, so nobody walks in)
+  const crater = { i: VOLCANO.u * W, j: VOLCANO.v * H, r: VOLCANO.r * 0.19 * W, y: 8.6 };
+  for (const r of LAVA) {
+    stampLine(r.pts, r.w + 2, (i, j, d) => {
+      const k = j * W + i;
+      const dd = d + (valueNoise(i * 0.25, j * 0.25, 35) - 0.5) * 1.1;
+      if (dd < r.w) {
+        height[k] = 0;
+        type[k] = T.ASH;
+        water[k] = 3;
+        lava[k] = 1;
+        biome[k] = B.ASH;
+      } else if (dd < r.w + 1.7 && !lava[k] && height[k] <= 3) { height[k] = Math.min(height[k], 0.9); type[k] = T.ASH; }
+    });
+  }
+  for (let j = Math.floor(crater.j - 6); j <= crater.j + 6; j++)
+    for (let i = Math.floor(crater.i - 6); i <= crater.i + 6; i++)
+      if (Math.hypot(i + 0.5 - crater.i, j + 0.5 - crater.j) < crater.r) { const k = j * W + i; lava[k] = 1; water[k] = 3; height[k] = 8; }
+
   // roads: cut passes through high ground, bridge the rivers, keep the verges clear of trees
   const verge = new Uint8Array(N);
+  const under = Uint8Array.from(type); // what the ground would be without the road: the road is painted over it
   for (const road of ROADS) stampLine(road, 3.2, (i, j) => (verge[j * W + i] = 1));
   for (const road of ROADS) {
     stampLine(road, 1.2, (i, j) => {
       const k = j * W + i;
-      if (water[k] === 2) return;
-      if (water[k] === 1) {
-        bridge[k] = 1;
+      if (water[k]) {
+        if (water[k] === 1) bridge[k] = 1;
         return;
       }
+      if (type[k] !== T.ROAD) under[k] = type[k];
       type[k] = T.ROAD;
-      height[k] = Math.max(1, Math.min(height[k], 1.5));
+      height[k] = Math.max(1, Math.min(height[k], 1.4));
+    });
+    // the verges ramp up to the ground on either side instead of standing over the road in walls
+    stampLine(road, 4.5, (i, j, d) => {
+      const k = j * W + i;
+      if (type[k] !== T.ROAD && !water[k] && d > 1.2) height[k] = Math.min(height[k], 1.4 + (d - 1.2) * 1.1);
     });
   }
+  for (let j = RAMP.z0 - 2; j <= RAMP.z1; j++) for (let i = RAMP.x0 - 1; i <= RAMP.x1; i++) under[j * W + i] = T.GRASS_DRY;
+  const bridges = findBridges(water);
 
   // forests, shrubbery, territories and regions
   const forests = [
@@ -340,14 +379,14 @@ export function buildHeightmap() {
         const d = Math.hypot(i - hu * W, (j - hvv * H) * 1.2);
         if (d < 34) f *= smoothstep(22, 34, d);
       }
-      // scattered trees on open ground
-      if (f === 0 && open && h <= 3 && hash2(i, j, 77) < (b === B.ASH ? 0.006 : 0.01)) f = 0.3;
+      // scattered trees on open ground, gathering here and there into groves
+      if (f === 0 && open && h <= 3 && hash2(i, j, 77) < (b === B.ASH ? 0.014 : 0.012 + 0.075 * smoothstep(0.52, 0.66, fbm(i * 0.055, j * 0.055, 78)))) f = 0.6;
       forest[k] = f;
-      if (f > 0.45 && b === B.TEMPERATE) type[k] = T.FOREST;
+      if (f > 0.45 && b === B.TEMPERATE && type[k] !== T.ROAD) { type[k] = T.FOREST; }
 
       // shrubbery: patches of tall grass and scrub on open ground
       const patch = fbm(i * 0.07, j * 0.07, 101);
-      if (open && f < 0.45 && h <= 4 && v > 0.07 && patch > 0.6) brush[k] = 1;
+      if (open && f < 0.45 && h <= 4 && v > 0.07 && patch > 0.655) brush[k] = 1;
 
       // nearest house owns the tile (within reach)
       let best = -1, bd = 34;
@@ -356,83 +395,185 @@ export function buildHeightmap() {
         if (d < bd) { bd = d; best = idx; }
       });
       territory[k] = best;
+      if (type[k] !== T.ROAD) under[k] = type[k];
       region[k] = REGIONS.findIndex((r) => r.test(u, v, b, h));
     }
 
-  // Natural edges. The world is a grid of tiles, but the ground isn't drawn as square blocks: each point
-  // takes its height from whichever nearby tile best matches a smoothly blended, noise-warped height field.
-  // Straight edges turn wavy, diagonal staircases become sloping contours and lone blocks round off into
-  // knolls, while every point still stands at one of the real terrace heights. Man-made ground (paving,
-  // roads, crop fields, bridges, walls) keeps its straight edges.
-  const crisp = (k) => type[k] === T.PAVE || type[k] === T.ROAD || type[k] === T.FIELD || bridge[k] || solid[k];
-  /** True if no point of tile (i, j) can take another tile's height. */
-  const uniformTile = (i, j) => {
-    const k = j * W + i;
-    if (crisp(k)) return true;
-    const h = height[k];
-    for (let dj = -1; dj <= 1; dj++)
-      for (let di = -1; di <= 1; di++) {
-        const ni = i + di, nj = j + dj;
-        if (ni < 0 || nj < 0 || ni >= W || nj >= H) continue;
-        const n = nj * W + ni;
-        if (height[n] !== h && !crisp(n)) return false;
-      }
-    return true;
-  };
-  /** The tile whose height the ground at (x, z) takes: an index into the tile arrays. */
-  const surfaceSrc = (x, z) => {
-    const i = Math.floor(x), j = Math.floor(z);
-    const k = j * W + i;
-    if (crisp(k)) return k;
-    // warp the lookup by up to half a tile, in two octaves, so edges wander
-    const wx = x + (valueNoise(x * 0.55, z * 0.55, 71) - 0.5) * 0.76 + (valueNoise(x * 1.7, z * 1.7, 73) - 0.5) * 0.18;
-    const wz = z + (valueNoise(x * 0.55, z * 0.55, 72) - 0.5) * 0.76 + (valueNoise(x * 1.7, z * 1.7, 74) - 0.5) * 0.18;
-    const fx = wx - 0.5, fz = wz - 0.5;
-    const i0 = Math.floor(fx), j0 = Math.floor(fz);
-    const u = fx - i0, v = fz - j0;
-    const own = height[k];
-    const ia = i0 < 0 ? 0 : i0 >= W ? W - 1 : i0, ib = i0 + 1 >= W ? W - 1 : i0 + 1 < 0 ? 0 : i0 + 1;
-    const ja = j0 < 0 ? 0 : j0 >= H ? H - 1 : j0, jb = j0 + 1 >= H ? H - 1 : j0 + 1 < 0 ? 0 : j0 + 1;
-    // man-made neighbours neither pull nor lend: they count as this tile
-    let c0 = ja * W + ia, c1 = ja * W + ib, c2 = jb * W + ia, c3 = jb * W + ib;
-    if (crisp(c0)) c0 = k;
-    if (crisp(c1)) c1 = k;
-    if (crisp(c2)) c2 = k;
-    if (crisp(c3)) c3 = k;
-    const h0 = height[c0], h1 = height[c1], h2 = height[c2], h3 = height[c3];
-    const hb = (h0 * (1 - u) + h1 * u) * (1 - v) + (h2 * (1 - u) + h3 * u) * v;
-    let best = k, bd = Math.abs(own - hb) - 1e-6, d;
-    if ((d = Math.abs(h0 - hb)) < bd) { bd = d; best = c0; }
-    if ((d = Math.abs(h1 - hb)) < bd) { bd = d; best = c1; }
-    if ((d = Math.abs(h2 - hb)) < bd) { bd = d; best = c2; }
-    if ((d = Math.abs(h3 - hb)) < bd) { bd = d; best = c3; }
-    return best;
+
+  // ---- the smooth surface ----------------------------------------------------------------------------
+  // Samples every half unit: FW x FH points, point (a, b) at (a / 2, b / 2).
+  const FW = W * 2 + 1, FH = H * 2 + 1;
+  const field = new Float32Array(FW * FH);
+  const road = new Float32Array(FW * FH).fill(9); // distance to the nearest road's centre line, in tiles
+
+  /** The surface height at (x, z): bilinear between the samples. */
+  const surface = (x, z) => {
+    const fx = clamp(x * 2, 0, FW - 1.001), fz = clamp(z * 2, 0, FH - 1.001);
+    const a = fx | 0, b = fz | 0, u = fx - a, v = fz - b, n = b * FW + a;
+    return (field[n] * (1 - u) + field[n + 1] * u) * (1 - v) + (field[n + FW] * (1 - u) + field[n + FW + 1] * u) * v;
   };
 
+  /** Lay the surface over the tiles. Call once every structure has levelled its site. */
+  function settle() {
+    const fixed = new Uint8Array(N); // paving and buildings keep their exact level
+    for (let k = 0; k < N; k++) fixed[k] = type[k] === T.PAVE || solid[k] ? 1 : 0;
+    let h = Float32Array.from(height), t = new Float32Array(N);
+    // smooth the tile heights, the fixed ones pulling on their neighbours but never moving
+    for (let pass = 0; pass < 5; pass++) {
+      for (let j = 0; j < H; j++)
+        for (let i = 0; i < W; i++) {
+          const k = j * W + i;
+          if (fixed[k]) { t[k] = h[k]; continue; }
+          const l = i ? k - 1 : k, r = i < W - 1 ? k + 1 : k, up = j ? k - W : k, dn = j < H - 1 ? k + W : k;
+          t[k] = h[k] * 0.4 + (h[l] + h[r] + h[up] + h[dn]) * 0.15;
+        }
+      [h, t] = [t, h];
+    }
+    // water beds sink with distance from the bank; dry ground near them stays clear of the water
+    const deep = new Float32Array(N).fill(9);
+    const q2 = [];
+    for (let k = 0; k < N; k++) if (!water[k]) { deep[k] = 0; q2.push(k); }
+    for (let n = 0; n < q2.length; n++) {
+      const k = q2[n], i = k % W, j = (k / W) | 0;
+      if (deep[k] >= 5) continue;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ni = i + di, nj = j + dj;
+        if (ni < 0 || nj < 0 || ni >= W || nj >= H) continue;
+        const m = nj * W + ni;
+        if (deep[m] > deep[k] + 1) { deep[m] = deep[k] + 1; q2.push(m); }
+      }
+    }
+    for (let k = 0; k < N; k++) {
+      if (fixed[k]) continue;
+      if (water[k]) { if (height[k] < 1) h[k] = Math.min(h[k], WATER_LEVEL - 0.15 - Math.min(4, deep[k]) * 0.32); }
+      else h[k] = Math.max(h[k], WATER_LEVEL + 0.32);
+    }
+    const H0 = (i, j) => h[clamp(j, 0, H - 1) * W + clamp(i, 0, W - 1)];
+    const F0 = (i, j) => (i < 0 || j < 0 || i >= W || j >= H ? 0 : fixed[j * W + i]);
+    const pin = new Uint8Array(FW * FH);
+    for (let b = 0; b < FH; b++)
+      for (let a = 0; a < FW; a++) {
+        // the tiles this sample touches: one at a tile centre, two on an edge, four at a corner
+        const i0 = a & 1 ? a >> 1 : (a >> 1) - 1, i1 = a >> 1, j0 = b & 1 ? b >> 1 : (b >> 1) - 1, j1 = b >> 1;
+        let sum = 0, n = 0, fs = 0, fn = 0;
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const y = H0(i, j);
+          sum += y; n++;
+          if (F0(i, j)) { fs = fn ? Math.max(fs, y) : y; fn++; }
+        }
+        const idx = b * FW + a;
+        if (fn) { field[idx] = fs; pin[idx] = 1; }
+        else {
+          const x = a / 2, z = b / 2, y = sum / n;
+          // a little natural unevenness, fading out at the water's edge
+          const rough = smoothstep(0.35, 1, y) * (0.12 + smoothstep(2.5, 6, y) * 0.5);
+          field[idx] = y + (valueNoise(x * 0.33, z * 0.33, 71) - 0.5) * rough * 1.6 + (valueNoise(x * 0.9, z * 0.9, 73) - 0.5) * rough;
+        }
+      }
+    // one pass over the samples to round the last creases
+    const f2 = Float32Array.from(field);
+    for (let b = 1; b < FH - 1; b++)
+      for (let a = 1; a < FW - 1; a++) {
+        const n = b * FW + a;
+        if (!pin[n]) field[n] = f2[n] * 0.4 + (f2[n - 1] + f2[n + 1] + f2[n - FW] + f2[n + FW]) * 0.15;
+      }
+    // the ground meets each bridge's ends level with its roadway
+    for (const br of bridges) {
+      const R = br.len / 2 + 4;
+      for (let b = Math.floor((br.z - R) * 2); b <= (br.z + R) * 2; b++)
+        for (let a = Math.floor((br.x - R) * 2); a <= (br.x + R) * 2; a++) {
+          if (a < 0 || b < 0 || a >= FW || b >= FH) continue;
+          const dx = a / 2 - br.x, dz = b / 2 - br.z;
+          const along = Math.abs(dx * br.dx + dz * br.dz), side = Math.abs(-dx * br.dz + dz * br.dx);
+          const w = smoothstep(br.len / 2 - 2.2, br.len / 2 - 0.9, along) * smoothstep(br.len / 2 + 3.5, br.len / 2 + 0.6, along) * smoothstep(3.2, 1.6, side);
+          const n = b * FW + a;
+          field[n] += (br.y - 0.02 - field[n]) * w;
+        }
+    }
+    for (const r of ROADS) stampRoad(r);
+    stampRoad([[(MESA.cx + 0.5) / W, (MESA.cz + 11) / H], [(MESA.cx + 0.5) / W, (RAMP.z1 + 1) / H]]);
+  }
+
+  /** Paint a road along a polyline (map units u, v) into the road-distance samples. */
+  function stampRoad(pts) {
+    for (let s = 0; s + 1 < pts.length; s++) {
+      const ax = pts[s][0] * W, az = pts[s][1] * H, bx = pts[s + 1][0] * W, bz = pts[s + 1][1] * H;
+      const x0 = Math.max(0, Math.floor((Math.min(ax, bx) - 5) * 2)), x1 = Math.min(FW - 1, Math.ceil((Math.max(ax, bx) + 5) * 2));
+      const z0 = Math.max(0, Math.floor((Math.min(az, bz) - 5) * 2)), z1 = Math.min(FH - 1, Math.ceil((Math.max(az, bz) + 5) * 2));
+      for (let b = z0; b <= z1; b++)
+        for (let a = x0; a <= x1; a++) {
+          const d = segDist(a / 2, b / 2, ax, az, bx, bz), n = b * FW + a;
+          if (d < road[n]) road[n] = d;
+        }
+    }
+  }
+
   const map = {
-    W, H, height, type, water, solid, bridge, forest, brush, biome, territory, region,
+    W, H, height, type, under, water, lava, solid, bridge, bridges, forest, brush, biome, territory, region, crater,
+    field, road, FW, FH, settle, stampRoad,
     idx: (i, j) => j * W + i,
     inside: (i, j) => i >= 0 && j >= 0 && i < W && j < H,
-    /** Height of a whole tile, ignoring the natural edges. */
-    tileHeight(i, j) {
-      i = clamp(i | 0, 0, W - 1); j = clamp(j | 0, 0, H - 1);
-      return height[j * W + i];
+    /** Ground height at any point, on the surface the terrain mesh draws. */
+    heightAt: surface,
+    /** How steep the ground is at a point: rise per unit run. */
+    slopeAt(x, z) {
+      const e = 0.5;
+      return Math.hypot(surface(x + e, z) - surface(x - e, z), surface(x, z + e) - surface(x, z - e));
     },
-    /** Ground height at any point, on the same natural edges the terrain mesh draws. */
-    heightAt(x, z) {
-      const k = surfaceSrc(clamp(x, 0, W - 0.001), clamp(z, 0, H - 0.001));
-      return height[k];
+    /** True where the point lies under water or lava. */
+    wet(x, z) {
+      const k = Math.floor(z) * W + Math.floor(x);
+      return surface(x, z) < WATER_LEVEL - 0.02 || (lava[k] === 1 && water[k] === 3);
     },
-    surfaceSrc: (x, z) => surfaceSrc(x, z),
-    crisp: (k) => crisp(k),
-    uniformTile: (i, j) => uniformTile(i, j),
-    /** Walk height of a tile: bridge decks sit at 1. */
-    walkHeight(i, j) {
-      const k = j * W + i;
-      return bridge[k] ? 1 : height[k];
+    /**
+     * The bridge deck at a point: its height, null if no bridge is there, or Infinity on a parapet.
+     */
+    deckAt(x, z) {
+      for (const br of bridges) {
+        const dx = x - br.x, dz = z - br.z;
+        const along = dx * br.dx + dz * br.dz;
+        if (Math.abs(along) > br.len / 2) continue;
+        const side = Math.abs(-dx * br.dz + dz * br.dx);
+        if (side > br.width / 2) continue;
+        if (side > br.width / 2 - 0.42) return Infinity;
+        return bridgeProfile(br, along);
+      }
+      return null;
     },
   };
   return map;
+}
+
+/** Height of a bridge's roadway at `along` units from its middle: a gentle hump. */
+export function bridgeProfile(br, along) {
+  const t = clamp(Math.abs(along) / (br.len / 2));
+  return br.y + br.rise * (1 - t * t) ** 1.2;
+}
+
+/** Where the roads cross rivers: one stone bridge each, laid along the road. */
+export function findBridges(water) {
+  const out = [];
+  const wetAt = (x, z) => water[Math.floor(z) * W + Math.floor(x)] === 1;
+  for (const road of ROADS)
+    for (let s = 0; s + 1 < road.length; s++) {
+      const ax = road[s][0] * W, az = road[s][1] * H, bx = road[s + 1][0] * W, bz = road[s + 1][1] * H;
+      const L = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / L, dz = (bz - az) / L;
+      let t0 = -1, last = 0;
+      for (let t = 0; t <= L; t += 0.25) {
+        const x = ax + dx * t, z = az + dz * t;
+        // any of the roadway's width over water counts
+        const wet = wetAt(x, z) || wetAt(x - dz * 1.2, z + dx * 1.2) || wetAt(x + dz * 1.2, z - dx * 1.2);
+        if (wet) { if (t0 < 0) t0 = t; last = t; }
+        if (t0 >= 0 && (t - last > 3 || t + 0.25 > L)) {
+          const mid = (t0 + last) / 2, len = Math.round((last - t0 + 4.4) * 2) / 2;
+          const bx0 = ax + dx * mid, bz0 = az + dz * mid;
+          if (last - t0 > 1 && !out.some((o) => Math.hypot(o.x - bx0, o.z - bz0) < 6))
+            out.push({ x: bx0, z: bz0, dx, dz, len, width: 3.4, y: 0.95, rise: 0.35 + len * 0.045 });
+          t0 = -1;
+        }
+      }
+    }
+  return out;
 }
 
 /** Flatten a rectangle of tiles to a height and paint it (used by structures). */
@@ -442,7 +583,7 @@ export function flatten(map, x0, z0, x1, z1, h, t) {
       if (!map.inside(i, j)) continue;
       const k = map.idx(i, j);
       map.height[k] = h;
-      if (t !== undefined) map.type[k] = t;
+      if (t !== undefined) map.type[k] = map.under[k] = t;
       map.water[k] = 0;
       map.bridge[k] = 0;
       map.forest[k] = 0;

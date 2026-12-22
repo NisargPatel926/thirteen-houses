@@ -154,7 +154,32 @@ def bark_col(tint):
 
 # ---- trees -------------------------------------------------------------------------------------------
 
-def crown_cards(B, rng, clumps, C, R, cell, cards_per, size, tint=(1, 1, 1), core=None, flat=0.0):
+def puffy(name, cell, seed, coll, mat, h=1.1, R=1.1, tint=(1, 1, 1), core="#6a4a10", lobes=9, trunk=0.12):
+    """An autumn tree: a short trunk under a loose heap of small leaf puffs, light on top, deep between."""
+    rng = random.Random(seed)
+    B = Builder()
+    branches, tips = [], []
+    grow(rng, Vector((0, 0, -0.1)), (rng.uniform(-0.1, 0.1), 0, 1), h + 0.1, trunk, 0, branches, [], bend=0.2, up_bias=0.0)
+    top = branches[-1][0][-1]
+    puffs = []
+    for k in range(lobes):
+        a = k * 2.4 + rng.uniform(-0.3, 0.3)
+        t = (k + 0.5) / lobes
+        rr = R * math.sqrt(t) * 0.78
+        puffs.append(top + Vector((math.cos(a) * rr, math.sin(a) * rr, R * (0.62 * (1 - t) + rng.uniform(-0.06, 0.2)) + 0.1)))
+    bc = srgb("#6a4a34")
+    for p in puffs[::2]:
+        grow(rng, top - Vector((0, 0, 0.12)), p - top, (p - top).length * 0.9, trunk * 0.5, 0, branches, tips, bend=0.3)
+    for pts, rads in branches:
+        B.tube(pts, rads, 6, lambda p: bc)
+    for i, p in enumerate(puffs):
+        r = R * rng.uniform(0.34, 0.48)
+        k = rng.uniform(0.86, 1.14)
+        crown_cards(B, rng, [(p, r * 0.95)], p, (r * 1.25, r * 1.25, r), cell, 17, r * 1.25, tint=tuple(c * k for c in tint), core=srgb(core), core_k=0.62)
+    return B.finish(name, mat, coll)
+
+
+def crown_cards(B, rng, clumps, C, R, cell, cards_per, size, tint=(1, 1, 1), core=None, flat=0.0, core_k=1.0):
     """Leaf cards around clump centres, shaded as one ellipsoid crown centred at C with radii R."""
     Rv = Vector(R)
 
@@ -177,7 +202,7 @@ def crown_cards(B, rng, clumps, C, R, cell, cards_per, size, tint=(1, 1, 1), cor
         return (tint[0] * k, tint[1] * k, tint[2] * k)
 
     if core:
-        B.blob(C + Vector((0, 0, -R[2] * 0.1)), (R[0] * 0.62, R[1] * 0.62, R[2] * 0.58), lambda p: core, cell="solid", subdiv=2)
+        B.blob(C + Vector((0, 0, -R[2] * 0.1)), (R[0] * 0.62 * core_k, R[1] * 0.62 * core_k, R[2] * 0.58 * core_k), lambda p: core, cell="solid", subdiv=2)
     for (c, rc) in clumps:
         for _ in range(cards_per):
             dvec = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1) * 0.8)).normalized()
@@ -381,98 +406,7 @@ def cactus(name, seed, coll, mat):
     return B.finish(name, mat, coll)
 
 
-# ---- stones ------------------------------------------------------------------------------------------
-
-def boulder(name, seed, coll, mat, cols, snow=False, n=None):
-    """Chunky river stones: the convex hull of points on a squashed ellipsoid (flat facets), with the
-    edges softened by one smoothing subdivision, lighter on top and darker in the crevices."""
-    rng = random.Random(seed)
-    B = Builder()
-    cols = [srgb(c) for c in cols]
-    count = n or rng.randint(1, 3)
-    u = (sum(atlas.uv_rect("solid")[0::2]) / 2, sum(atlas.uv_rect("solid")[1::2]) / 2)
-    for k in range(count):
-        r = 0.42 if k == 0 else rng.uniform(0.2, 0.3)
-        a = k * 2.4 + rng.random()
-        off = Vector((math.cos(a) * 0.45, math.sin(a) * 0.45, 0)) if k else Vector((0, 0, 0))
-        sx, sy, sz = rng.uniform(1.0, 1.35), rng.uniform(0.8, 1.05), rng.uniform(0.62, 0.85)
-        tmp = bmesh.new()
-        for _ in range(16):
-            d = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))).normalized()
-            tmp.verts.new(Vector((d.x * r * sx, d.y * r * sy, max(-0.15, d.z) * r * sz)))
-        bmesh.ops.convex_hull(tmp, input=tmp.verts)
-        bmesh.ops.triangulate(tmp, faces=tmp.faces)
-        bmesh.ops.subdivide_edges(tmp, edges=tmp.edges, cuts=1, use_grid_fill=True, smooth=0.6)
-        bmesh.ops.triangulate(tmp, faces=tmp.faces)
-        bmesh.ops.smooth_vert(tmp, verts=tmp.verts, factor=0.35, use_axis_x=True, use_axis_y=True, use_axis_z=True)
-        seedv = Vector((rng.random() * 50, rng.random() * 50, rng.random() * 50))
-        zmin = min(v.co.z for v in tmp.verts)
-        for v in tmp.verts:
-            v.co += off + Vector((0, 0, -zmin - 0.04))
-        tmp.normal_update()
-        zmax = max(v.co.z for v in tmp.verts)
-        for f in tmp.faces:
-            pts = [v.co.copy() for v in f.verts]
-            # mostly flat facets, a touch of smoothing across the edges
-            nors = [(f.normal * 0.6 + v.normal * 0.4).normalized() for v in f.verts]
-            cs = []
-            for p, nn in zip(pts, nors):
-                t = 0.25 + 0.45 * (nn.z * 0.5 + 0.5) + 0.25 * min(1, p.z / max(0.1, zmax)) + 0.1 * noise.noise(p * 7 + seedv)
-                c = ramp(cols, t)
-                if snow and nn.z > 0.72 + 0.12 * noise.noise(p * 5):
-                    c = srgb("#eef2f8")
-                cs.append(c)
-            B.face(pts, [u] * len(pts), cs, nors)
-        tmp.free()
-    return B.finish(name, mat, coll)
-
-
-def cliff(name, seed, coll, mat):
-    """A cliff-wall module: a stack of chunky stones 1 unit wide and 1 tall, bulging out of the wall plane.
-
-    The wall plane is Blender's XZ plane (y = 0) and the stones stand out toward -y, which becomes +z in the
-    game: the game turns each module to face out of the cliff and stretches it to the cliff's height. The
-    tops are cut flat just under 1, so the grass lip of the ground above hangs over them. Grey vertex
-    colours (light on the stones' faces, dark in the joints and at the foot); the game tints them per region.
-    """
-    rng = random.Random(seed)
-    B = Builder()
-    u = (sum(atlas.uv_rect("solid")[0::2]) / 2, sum(atlas.uv_rect("solid")[1::2]) / 2)
-    stones = []
-    for x in (-0.3, 0.12, 0.5):
-        stones.append((x + rng.uniform(-0.08, 0.08), rng.uniform(0.18, 0.28), rng.uniform(0.27, 0.36)))
-    for x in (-0.42, -0.08, 0.3):
-        stones.append((x + rng.uniform(-0.08, 0.08), rng.uniform(0.62, 0.74), rng.uniform(0.22, 0.3)))
-    for (cx, cz, r) in stones:
-        tmp = bmesh.new()
-        depth = rng.uniform(0.5, 0.75)
-        for _ in range(14):
-            d = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))).normalized()
-            tmp.verts.new(Vector((cx + d.x * r * rng.uniform(1.0, 1.25), -abs(d.y) * r * depth - 0.02, cz + d.z * r * 0.9)))
-        # back points on the wall plane, so the stone sits flush against the cliff
-        for k in range(6):
-            a = k / 6 * math.tau
-            tmp.verts.new(Vector((cx + math.cos(a) * r * 0.9, 0.04, cz + math.sin(a) * r * 0.8)))
-        bmesh.ops.convex_hull(tmp, input=tmp.verts)
-        for v in tmp.verts:
-            v.co.z = max(-0.04, min(0.97, v.co.z))
-        tmp.normal_update()
-        for f in tmp.faces:
-            if f.normal.y > 0.6:
-                continue  # the back, against the cliff, is never seen
-            pts = [v.co.copy() for v in f.verts]
-            nors = [(f.normal * 0.65 + v.normal * 0.35).normalized() for v in f.verts]
-            cs = []
-            for p, nn in zip(pts, nors):
-                k = 0.62 + 0.25 * max(0.0, nn.z) + 0.13 * max(0.0, -nn.y) + 0.08 * noise.noise(p * 6 + Vector((seed, 0, 0)))
-                k *= 0.6 + 0.4 * min(1.0, (p.z + 0.04) / 0.3)  # darker at the foot
-                cs.append((k, k, k))
-            B.face(pts, [u] * len(pts), cs, nors)
-        tmp.free()
-    return B.finish(name, mat, coll)
-
-
-# ---- bridges -----------------------------------------------------------------------------------------
+# ---- timber and stone --------------------------------------------------------------------------------
 
 def beam(B, center, size, col, seed, bevel=0.015, grain_axis=0, yaw=0.0):
     """A bevelled timber: a box of `size` around `center` with rolled edges, its colour streaked with grain
@@ -512,67 +446,6 @@ def beam(B, center, size, col, seed, bevel=0.015, grain_axis=0, yaw=0.0):
 
 WOODS = ["#7a5232", "#6e4a2c", "#86603a", "#644226", "#7e5834"]
 
-
-def bridge_deck(name, seed, coll, mat):
-    """One tile of bridge deck, 1 x 1, its top at z = 0: five planks across (along x) on two stringers.
-    Travel runs along y (the game's z); the game turns it a quarter for bridges that run east-west."""
-    rng = random.Random(seed)
-    B = Builder()
-    n = 5
-    for i in range(n):
-        y = -0.5 + (i + 0.5) / n
-        col = srgb(rng.choice(WOODS))
-        L = 1.04 + rng.uniform(-0.04, 0.03)
-        beam(B, (rng.uniform(-0.02, 0.02), y, -0.035 + rng.uniform(-0.006, 0.006)), (L, 1 / n - 0.014, 0.06), col, rng.random(), bevel=0.012, grain_axis=0, yaw=rng.uniform(-0.02, 0.02))
-    for x in (-0.36, 0.36):
-        beam(B, (x, 0, -0.13), (0.11, 1.02, 0.13), tuple(c * 0.7 for c in srgb("#5a3c22")), rng.random(), grain_axis=1)
-    return B.finish(name, mat, coll)
-
-
-def bridge_rail(name, seed, coll, mat):
-    """A rail along x, 1 long: a top rail at 0.72 and a lower one at 0.36 (posts come separately)."""
-    rng = random.Random(seed)
-    B = Builder()
-    beam(B, (0, 0, 0.72), (1.02, 0.09, 0.08), srgb(rng.choice(WOODS)), rng.random(), grain_axis=0)
-    beam(B, (0, 0, 0.38), (1.02, 0.06, 0.06), tuple(c * 0.85 for c in srgb(rng.choice(WOODS))), rng.random(), grain_axis=0)
-    return B.finish(name, mat, coll)
-
-
-def bridge_post(name, seed, coll, mat):
-    """A square post from the deck to just over the rail, with a pyramid cap."""
-    rng = random.Random(seed)
-    B = Builder()
-    col = srgb("#6a4628")
-    beam(B, (0, 0, 0.42), (0.13, 0.13, 0.86), col, rng.random(), grain_axis=2)
-    u = (sum(atlas.uv_rect("solid")[0::2]) / 2, sum(atlas.uv_rect("solid")[1::2]) / 2)
-    top, h, r = 0.85, 0.1, 0.085
-    corners = [(-r, -r), (r, -r), (r, r), (-r, r)]
-    for k in range(4):
-        a, b = corners[k], corners[(k + 1) % 4]
-        pa, pb, apex = Vector((a[0], a[1], top)), Vector((b[0], b[1], top)), Vector((0, 0, top + h))
-        n = (pb - pa).cross(apex - pa).normalized()
-        B.face([pa, pb, apex], [u] * 3, [tuple(c * 0.9 for c in col)] * 3, [n] * 3)
-    return B.finish(name, mat, coll)
-
-
-def bridge_pile(name, seed, coll, mat):
-    """A round log driven into the river bed, from z = -1.4 up to the deck's underside, bark-textured."""
-    rng = random.Random(seed)
-    B = Builder()
-    path = [Vector((rng.uniform(-0.02, 0.02), rng.uniform(-0.02, 0.02), z)) for z in (-1.4, -0.9, -0.5, -0.16)]
-    tint = srgb("#8a6a4c")
-    B.tube(path, [0.15, 0.145, 0.14, 0.14], 9, lambda p: tuple(c * (0.55 + 0.45 * min(1, (p.z + 1.4) / 1.2)) for c in tint), v_scale=0.6)
-    # the sawn top
-    u = (sum(atlas.uv_rect("solid")[0::2]) / 2, sum(atlas.uv_rect("solid")[1::2]) / 2)
-    c = path[-1]
-    ring = [c + Vector((math.cos(a / 9 * math.tau) * 0.14, math.sin(a / 9 * math.tau) * 0.14, 0)) for a in range(9)]
-    B.face(ring, [u] * 9, [srgb("#a8865a")] * 9, [UP] * 9)
-    return B.finish(name, mat, coll)
-
-
-# ---- castle pieces: stone details (tinted per house in the game) and furniture -------------------------
-# Stone pieces carry grey vertex colours (shade and occlusion only): the game multiplies them by its stone
-# texture and the house's colour. They face -y (outward, the game's +z) and stand on z = 0.
 
 SOLID_UV = None
 
@@ -1117,11 +990,12 @@ def build_all(coll, mat):
     objs = []
     for v in range(3):
         objs.append(broadleaf(f"oak.{v}", "oak", 10 + v, coll, mat, h=2.0 + v * 0.2))
-        objs.append(broadleaf(f"autumn.{v}", "autumn", 20 + v, coll, mat, h=2.0 + v * 0.25, core="#5a2010"))
-        objs.append(broadleaf(f"autumnLean.{v}", "gold", 30 + v, coll, mat, h=1.9 + v * 0.2, lean=0.45, R=(1.0, 1.0, 0.85), core="#6a4a10"))
-        objs.append(conifer(f"pine.{v}", "pine", 40 + v, coll, mat, h=3.5 + v * 0.3, R=1.0))
-        objs.append(conifer(f"boreal.{v}", "boreal", 50 + v, coll, mat, h=3.9 + v * 0.3, R=0.95))
-        objs.append(conifer(f"snowPine.{v}", "snowpine", 60 + v, coll, mat, h=3.6 + v * 0.3, R=1.0, core="#24403a"))
+        objs.append(puffy(f"autumn.{v}", "autumn", 20 + v, coll, mat, h=1.2 + v * 0.15, R=1.15 + v * 0.1, core="#8a2c0c", tint=(1.15, 0.95, 0.8), lobes=10 + v))
+        objs.append(puffy(f"gold.{v}", "gold", 30 + v, coll, mat, h=0.95 + v * 0.15, R=1.0 + v * 0.12, core="#8a6210", tint=(1.08, 1.0, 0.8), lobes=9 + v))
+        objs.append(puffy(f"goldBush.{v}", "gold", 35 + v, coll, mat, h=0.18, R=0.6 + v * 0.1, core="#7a5a10", tint=(1.05, 1.0, 0.8), lobes=5 + v, trunk=0.05))
+        objs.append(conifer(f"pine.{v}", "pine", 40 + v, coll, mat, h=3.3 + v * 0.45, R=0.98, tint=(0.5, 0.62, 0.58), core="#0e2418", droop=0.5))
+        objs.append(conifer(f"boreal.{v}", "boreal", 50 + v, coll, mat, h=3.6 + v * 0.45, R=0.95, tint=(0.55, 0.62, 0.66), core="#0e2220", droop=0.5))
+        objs.append(conifer(f"snowPine.{v}", "snowpine", 60 + v, coll, mat, h=3.4 + v * 0.45, R=1.0, tint=(0.86, 0.86, 0.92), core="#1c3030", droop=0.5))
         objs.append(birch(f"birch.{v}", 70 + v, coll, mat))
     for v in range(2):
         objs.append(broadleaf(f"oakVine.{v}", "oak", 80 + v, coll, mat, h=2.1, tint=(0.92, 0.95, 0.9)))
@@ -1133,17 +1007,8 @@ def build_all(coll, mat):
         objs.append(bush(f"vine.{v}", "bush", 140 + v, coll, mat, r=0.65, tint=(0.85, 0.85, 0.9), berries="#6a2a70"))
         objs.append(scrub(f"scrub.{v}", 150 + v, coll, mat))
         objs.append(cactus(f"cactus.{v}", 160 + v, coll, mat))
-    for v in range(3):
-        objs.append(boulder(f"rock.{v}", 200 + v, coll, mat, ["#5a5048", "#7c6e62", "#a09080", "#c0b098", "#d8ccb4"]))
-        objs.append(boulder(f"rockPale.{v}", 210 + v, coll, mat, ["#5e6474", "#7e8696", "#a0a8b6", "#c4cad4", "#e6eaf0"], snow=True))
-        objs.append(boulder(f"rockDark.{v}", 220 + v, coll, mat, ["#18161c", "#26232a", "#36323a", "#4a444e", "#605a64"]))
-    for v in range(4):
-        objs.append(cliff(f"cliff.{v}", 400 + v, coll, mat))
-    for v in range(3):
-        objs.append(bridge_deck(f"bridgeDeck.{v}", 450 + v, coll, mat))
-    objs.append(bridge_rail("bridgeRail.0", 460, coll, mat))
-    objs.append(bridge_post("bridgePost.0", 461, coll, mat))
-    objs.append(bridge_pile("bridgePile.0", 462, coll, mat))
+    import scenery
+    objs += scenery.build_scenery(coll, mat)
     objs += build_castle_kit(coll, mat)
     for v, (petal, centre) in enumerate((("#f4f0e8", "#f0c838"), ("#f2c63a", "#c0701c"), ("#e0506a", "#f0d050"), ("#8a6ad8", "#f4e070"))):
         objs.append(flowers(f"flowers.{v}", 500 + v, coll, mat, petal, centre))
@@ -1212,6 +1077,12 @@ def main():
         preview(objs, os.path.join(CACHE, "kit_preview.png"))
     if "--preview-dress" in sys.argv:
         preview([o for o in objs if o.name.split(".")[0] in ("flowers", "stump", "log", "fence", "mushroom")], os.path.join(CACHE, "dress_preview.png"))
+    if "--preview-scenery" in sys.argv:
+        big = ("rock", "crag", "cairn", "palm", "ember", "scrub", "ruin", "stoneBridge")
+        preview([o for o in objs if o.name.startswith(big)], os.path.join(CACHE, "scenery_preview.png"))
+    if "--preview-trees" in sys.argv:
+        trees = ("oak", "autumn", "gold", "pine", "boreal", "snowPine", "birch", "bush", "cypress", "blossom")
+        preview([o for o in objs if o.name.startswith(trees)], os.path.join(CACHE, "trees_preview.png"))
     if "--preview-castle" in sys.argv:
         preview([o for o in objs if o.name[0] in "cp" and o.name[1].isupper()], os.path.join(CACHE, "castle_preview.png"))
     for o in bpy.context.scene.objects:

@@ -1,5 +1,6 @@
 // Thirteen Houses: The Proving. Boots the valley, House Mars's castle, Kael, and the diorama renderer.
 
+import "@fontsource-variable/nunito";
 import * as THREE from "three";
 import { CAMERA, PX, WORLD_W, WORLD_H, HOUSES } from "./config.js";
 import { buildHeightmap } from "./world/heightmap.js";
@@ -9,12 +10,14 @@ import { buildFortresses, buildBridges } from "./world/fortress.js";
 import { ChunkStreamer } from "./world/chunks.js";
 import { Gates } from "./world/gates.js";
 import { buildFlora } from "./world/flora.js";
+import { Climate } from "./world/climate.js";
 import { loadKit } from "./world/kit.js";
 import { loadBuildMats } from "./world/buildMats.js";
 import { setArchModules } from "./world/archKit.js";
 import { FxLayer } from "./render/fxLayer.js";
 import { Post } from "./render/post.js";
 import { Motes } from "./render/motes.js";
+import { loadCreatures } from "./entities/models.js";
 import { Player } from "./entities/player.js";
 import { Townsfolk } from "./entities/npcs.js";
 import { Hud } from "./ui/hud.js";
@@ -29,7 +32,6 @@ const YAW = THREE.MathUtils.degToRad(CAMERA.yawDeg);
 // ?zoom=2 renders twice as many pixels (sees twice as far): handy for looking over a castle
 const ZOOM = +(new URLSearchParams(location.search).get("zoom") ?? 1) || 1;
 const view = document.getElementById("view");
-const hudCanvas = document.getElementById("hud");
 
 const renderer = new THREE.WebGLRenderer({ canvas: view, antialias: false, powerPreference: "high-performance" });
 renderer.setPixelRatio(1); // sizes below are in device pixels
@@ -38,15 +40,14 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
-const HAZE = new THREE.Color("#e8d4b0"); // a bright, sunlit distance
+const HAZE = new THREE.Color(); // the distance: light and haze follow the region (world/climate.js)
 scene.background = HAZE;
 scene.fog = new THREE.Fog(HAZE, 60, 130);
 
-// --- light: a warm afternoon sun from the south-west; the sky fill is cool (blue-violet shadows), the
-// bounce from the ground warm
-const hemi = new THREE.HemisphereLight("#c8d2f0", "#7a6a52", 1.3);
+// --- light: a sun from the south-west and a sky fill, both coloured by the region Kael is in
+const hemi = new THREE.HemisphereLight();
 scene.add(hemi);
-const sun = new THREE.DirectionalLight("#ffe8c4", 3.5);
+const sun = new THREE.DirectionalLight();
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
 const sc = sun.shadow.camera;
@@ -59,8 +60,7 @@ const SUN_OFFSET = new THREE.Vector3(-46, 40, 10); // about 40 degrees up: long,
 
 // --- world
 const map = buildHeightmap();
-await loadBuildMats();
-const kit = await loadKit();
+const [kit] = await Promise.all([loadKit(), loadBuildMats(), loadCreatures()]);
 setArchModules(kit);
 const castle = buildCastle(map, scene);
 const forts = buildFortresses(map, scene);
@@ -74,16 +74,18 @@ window.addEventListener("pointerdown", unlockSound);
 const gates = new Gates(scene);
 gates.add(castle.gate.x, castle.gate.y, castle.gate.door, castle.gate.scale, "mars", castle.gate.width);
 for (const f of forts.list) gates.add(f.gate.x, f.gate.y, f.gate.door, f.gate.scale, f.house.id, f.gate.width);
- // the terrain is painted in its shader
+// every site is levelled: lay the smooth ground over the valley, then the water, bridges and plants
+map.settle();
 const water = buildWater(map);
 scene.add(water);
 buildBridges(map, scene, kit);
 const flora = buildFlora(map, scene, kit, ZOOM);
-const chunks = new ChunkStreamer(map, kit.ground, scene, flora, ZOOM, kit.cliffs, YAW);
+const chunks = new ChunkStreamer(map, kit.ground, scene, flora, ZOOM, YAW);
+const climate = new Climate(map);
 
-// --- pixelfx: braziers on the two great towers, torches at the gate, a campfire in the court,
+// --- living details: braziers on the two great towers, torches at the gate, a campfire in the court,
 //     birds over the castle, butterflies in the woods, and the fires of every rival stronghold
-const fx = new FxLayer(scene, pitch);
+const fx = new FxLayer(scene);
 const motes = new Motes(scene);
 for (const t of castle.towerTops) {
   if (t.big) fx.add("brazier", t.x, t.y + 0.05, t.z + 0.6, { light: { intensity: 40, distance: 12, dy: 1.6 }, cull: 60 });
@@ -121,15 +123,18 @@ const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, 1, 200);
 let camDist = 34;
 let camBase = 34; // the explore distance; fights pull in closer
 let camYaw = YAW; // fights face due north, the way their layout expects
-const BATTLE_ZOOM = 0.72;
+const BATTLE_ZOOM = 0.54;
 const camTarget = new THREE.Vector3().copy(player.pos);
 
 const post = new Post(renderer);
-const hud = new Hud(hudCanvas, map);
+const hud = new Hud(document.getElementById("ui"), map, {
+  muted: () => sound.muted,
+  opened: () => sound.ui("map"),
+});
 
 // --- wild encounters: walking through tall grass, every so many tiles a beast springs out
 const stage = new BattleStage(scene, pitch, map, camera, flora);
-const battle = new Battle(player.sheetCanvas, stage, sound);
+const battle = new Battle(document.getElementById("fight"), document.getElementById("fx"), stage, sound);
 const homeX = castle.spawn.x, homeZ = castle.spawn.z;
 const nextEncounter = () => PLAYER.encounterEvery[0] + Math.random() * (PLAYER.encounterEvery[1] - PLAYER.encounterEvery[0]);
 let encounterAt = nextEncounter();
@@ -149,7 +154,7 @@ function startBattle(pack) {
   keys.clear();
   player.moving = false;
   player.sprinting = false;
-  battle.start(player, pack, hudCanvas.width, hudCanvas.height);
+  battle.start(player, pack);
 }
 battle.onEnd = (result) => {
   calm = 3;
@@ -170,15 +175,17 @@ function resize() {
   view.style.height = h + "px";
   post.setSize(fw, fh);
   motes.mat.size = Math.max(1.5, fh / 400);
-  // the HUD keeps its crisp pixel style on a small canvas
-  const scale = Math.max(1, Math.floor(h / CAMERA.hudH));
-  hud.resize(Math.ceil(w / scale), Math.ceil(h / scale));
   camera.aspect = w / h;
-  camBase = camDist = (CAMERA.viewH * ZOOM) / (2 * Math.tan(THREE.MathUtils.degToRad(CAMERA.fov / 2)));
-  camera.near = Math.max(1, camDist - 30);
-  camera.far = camDist + 140 * ZOOM;
-  scene.fog.near = camDist + 18 * ZOOM;
-  scene.fog.far = camDist + 90 * ZOOM;
+  camBase = (CAMERA.viewH * ZOOM) / (2 * Math.tan(THREE.MathUtils.degToRad(CAMERA.fov / 2)));
+  setCamDist(battle.showing ? camBase * BATTLE_ZOOM : camBase);
+}
+/** Stand the camera this far back, with its depth range and the haze to match. */
+function setCamDist(d) {
+  camDist = d;
+  camera.near = Math.max(1, d - 30);
+  camera.far = d + 140 * ZOOM;
+  scene.fog.near = d + 18 * ZOOM;
+  scene.fog.far = d + 90 * ZOOM;
   camera.updateProjectionMatrix();
 }
 window.addEventListener("resize", resize);
@@ -193,7 +200,10 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   keys.add(e.code);
-  if (e.code === "KeyM") { hud.showMap = !hud.showMap; sound.ui("map"); }
+  if (e.repeat) return;
+  if (e.code === "KeyM") hud.toggle("map");
+  if (e.code === "KeyH" || e.key === "?") hud.toggle("help");
+  if (e.code === "Escape" && hud.panel) hud.toggle(null);
   if (e.code === "KeyN") sound.toggleMute();
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
@@ -218,14 +228,27 @@ function musicFor() {
   const i = Math.floor(P.x), j = Math.floor(P.z);
   return map.inside(i, j) ? BIOME_MUSIC[map.biome[map.idx(i, j)]] ?? "field" : "field";
 }
+let lastX = -1e9, lastZ = -1e9;
+function applyLook(dt) {
+  const P = player.pos;
+  const L = climate.update(dt, P.x, P.z, Math.hypot(P.x - lastX, P.z - lastZ) > 12); // cut after a teleport
+  lastX = P.x; lastZ = P.z;
+  sun.color.copy(L.sun); sun.intensity = L.sunK;
+  hemi.color.copy(L.sky); hemi.groundColor.copy(L.ground); hemi.intensity = L.hemiK;
+  HAZE.copy(L.haze);
+  scene.fog.color.copy(L.haze);
+  water.userData.uniforms.shallow.value.copy(L.shallow);
+  water.userData.uniforms.deep.value.copy(L.deep);
+  post.setLook(L);
+}
 function frame() {
   timer.update();
   const dt = Math.min(0.05, timer.getDelta());
   time += dt;
 
   sound.update(dt);
-  if (battle.active) battle.update(dt);
-  else {
+  battle.update(dt);
+  if (!battle.active) {
     sound.setScene(musicFor());
     player.update(dt, keys);
     for (const e of player.events) {
@@ -236,14 +259,14 @@ function frame() {
     player.events.length = 0;
     checkEncounter(dt);
   }
-  hud.update(dt, player);
+  hud.update(dt, player, battle.showing);
 
   // camera eases after the player; in a fight it cuts (under the wipe) to frame Kael and the beasts
   if (battle.showing) {
-    if (!framing) { camTarget.copy(stage.center); camDist = camBase * BATTLE_ZOOM; camYaw = 0; }
+    if (!framing) { camTarget.copy(stage.center); setCamDist(camBase * BATTLE_ZOOM); camYaw = 0; }
     framing = true;
   } else {
-    if (framing) { camTarget.set(player.pos.x, player.pos.y + 1, player.pos.z); camDist = camBase; camYaw = YAW; }
+    if (framing) { camTarget.set(player.pos.x, player.pos.y + 1, player.pos.z); setCamDist(camBase); camYaw = YAW; }
     framing = false;
     camTarget.lerp(new THREE.Vector3(player.pos.x, player.pos.y + 1, player.pos.z), Math.min(1, dt * 6));
   }
@@ -264,6 +287,7 @@ function frame() {
   // inside the keep, its roof and upper walls lift away
   castle.keep.setInside(!battle.showing && castle.keep.contains(player.pos.x, player.pos.z));
   water.userData.uniforms.time.value = time;
+  applyLook(dt);
   chunks.update(player.pos.x, player.pos.z);
   folk.update(dt, player.pos);
   gates.update(dt, [player.pos, ...folk.positions()], (g, open) => {
@@ -275,8 +299,7 @@ function frame() {
   motes.update(dt, time, player.pos, map);
 
   post.render(scene, camera, { focusDist: camDist, time });
-  hud.draw(player, time, battle.showing);
-  battle.draw(hud.ctx, hudCanvas.width, hudCanvas.height);
+  battle.draw();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -291,6 +314,7 @@ window.__game = {
   teleport(x, z) {
     player.pos.set(x, map.heightAt(x, z), z);
     camTarget.copy(player.pos);
+    hud.place = ""; // name the new place at once
     chunks.update(x, z, true);
   },
   /** Stand in front of a house's gate: __game.visit("apollo") */

@@ -15,12 +15,13 @@ export class Townsfolk {
     this.map = map;
     this.list = [];
     const shadowMat = new THREE.MeshBasicMaterial({ map: softShadowTexture(), transparent: true, depthWrite: false });
-    const shadowGeo = new THREE.PlaneGeometry(0.8, 0.8);
+    const shadowGeo = new THREE.PlaneGeometry(0.85, 0.85);
     let seed = 1;
 
     const person = (kind, house, x, z, route) => {
       const s = seed++;
-      const model = buildPerson({ kind, primary: house.color, dark: house.dark, skin: s % 4, seed: s });
+      const model = buildPerson({ kind, primary: house.color, dark: house.dark, skin: (s * 7) % 11 % 4 });
+      model.root.scale.setScalar((kind === "goodwife" ? 0.93 : 0.98) + ((s * 5) % 7) * 0.008);
       const sh = new THREE.Mesh(shadowGeo, shadowMat);
       sh.rotation.x = -Math.PI / 2;
       sh.renderOrder = 2;
@@ -54,7 +55,7 @@ export class Townsfolk {
         if (map.solid[k] || map.water[k]) break;
         inZ = zz;
       }
-      const kinds = ["villager", "farmer", "noble"];
+      const kinds = ["villager", "goodwife", "farmer", "noble"];
       for (let n = 0; n < 2; n++) {
         const side = n ? 0.45 : -0.45;
         const inside = [g.x + side, inZ];
@@ -63,7 +64,7 @@ export class Townsfolk {
         const outside = [g.x + side * 4 + (Math.random() - 0.5) * 3, g.z + 6 + Math.random() * 4];
         const route = [inside, gateIn, gateOut, outside, gateOut, gateIn];
         const start = n ? 3 : 0;
-        const p = person(kinds[(seed + n) % 3], c.house, route[start][0], route[start][1], route);
+        const p = person(kinds[(seed + n) % 4], c.house, route[start][0], route[start][1], route);
         p.leg = start;
       }
     }

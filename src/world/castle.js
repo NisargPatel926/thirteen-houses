@@ -13,7 +13,7 @@
 
 import * as THREE from "three";
 import { MESA, flatten, markSolid, clearSolid, T } from "./heightmap.js";
-import { Pix, pixelTexture, STONES } from "./textures.js";
+import { STONES } from "./stones.js";
 import { drawSigil } from "../ui/sigils.js";
 import { PX } from "../config.js";
 import {
@@ -21,20 +21,32 @@ import {
   windowsAlong, buttresses, prism, cone,
 } from "./archKit.js";
 
-// A hanging banner with the house sigil: a plane with its own pixel texture.
+/** A hanging banner with the house's crest: woven cloth with a gold border, cut in a swallow tail. */
 export function bannerTexture(color, dark, sigil = "wolf") {
-  const p = new Pix(14, 30);
-  for (let y = 0; y < 30; y++)
-    for (let x = 0; x < 14; x++) {
-      // swallow-tailed bottom
-      if (y > 24 && Math.abs(x - 6.5) < (y - 24) * 1.1) continue;
-      const edge = x === 0 || x === 13 || y === 0;
-      p.set(x, y, edge ? "#d8a84a" : x === 1 || x === 12 ? dark : color);
-    }
-  p.rect(0, 0, 14, 2, "#3a2414");
-  drawSigil(p, sigil, 2, 8, 10, "#1a0a0a", "#f0d8b0");
-  p.outline(0, 0, 14, 30, "#1a0a0a");
-  return pixelTexture(p.flush());
+  const W = 224, H = 480, c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const g = c.getContext("2d");
+  const outline = (i) => {
+    g.beginPath();
+    g.moveTo(i, 0); g.lineTo(W - i, 0); g.lineTo(W - i, H - i * 2.2); g.lineTo(W / 2, H - 84 - i * 0.6); g.lineTo(i, H - i * 2.2); g.closePath();
+  };
+  outline(2); g.save(); g.clip();
+  const f = g.createLinearGradient(0, 0, 0, H);
+  f.addColorStop(0, dark); f.addColorStop(0.16, color); f.addColorStop(1, dark);
+  g.fillStyle = f; g.fillRect(0, 0, W, H);
+  for (let x = 0; x < W; x++) { // soft folds and the weave
+    g.fillStyle = `rgba(0,0,0,${0.13 + 0.11 * Math.sin(x * 0.085) + (x % 3 ? 0 : 0.05)})`;
+    g.fillRect(x, 0, 1, H);
+  }
+  g.restore();
+  outline(14); g.lineWidth = 9; g.strokeStyle = "#d8ac52"; g.stroke();
+  outline(28); g.lineWidth = 2.5; g.stroke();
+  g.fillStyle = "#4a301c"; g.fillRect(0, 0, W, 16);
+  drawSigil(g, sigil, 46, 140, 132, "#f4e2bc");
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
 }
 
 const OUT = { n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0] };
