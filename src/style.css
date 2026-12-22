@@ -88,6 +88,35 @@ kbd { display: inline-grid; place-items: center; box-sizing: border-box; min-wid
 .fade { transition: opacity 1.3s .1s ease-in-out; }
 .fade.gone { opacity: 0; }
 .fighting .place, .fighting .corner { display: none; }
+.titled .status, .titled .place, .titled .corner, .titled .start { display: none; }
+.note { position: absolute; top: 1.6em; left: 50%; translate: -50% 0; max-width: 80vw; padding: .5em 1.3em; font-weight: 800; background: var(--glass); backdrop-filter: blur(12px); border-radius: 3em; text-shadow: none; opacity: 0; }
+#loading { position: absolute; inset: 0; display: grid; place-items: center; color: #e6dcd4; background: #120c0a; font: 700 var(--u)/1.3 "Nunito Variable", system-ui, sans-serif; }
+
+/* the title card, and the menu that Esc opens */
+.menu { position: absolute; inset: 0; display: none; pointer-events: auto; }
+.menu.open { display: flex; flex-direction: column; }
+.menu.title { justify-content: center; gap: 2.2em; padding: 2em 2em 2em max(2em, 7vw); background: linear-gradient(90deg, rgb(24 12 8 / .74), rgb(24 12 8 / .42) 38%, transparent 66%); }
+.menu.pause { align-items: center; justify-content: center; background: rgb(20 10 8 / .34); }
+.menu header { display: flex; align-items: center; gap: 1.3em; }
+.menu header span { flex: none; display: grid; place-items: center; width: 5.4em; height: 5.4em; border-radius: 50%; background: #b3262a; border: .24em solid #fff; box-shadow: 0 .4em 2em rgb(20 8 4 / .55); }
+.menu header svg { width: 62%; }
+.menu h1 { font-size: clamp(2.2em, 6vw, 4em); font-weight: 900; line-height: .98; letter-spacing: -.025em; }
+.menu h1 em { display: block; margin-top: .22em; font-size: .5em; font-weight: 700; font-style: normal; letter-spacing: 0; color: #ffd792; }
+.menu .page { width: min(27em, 100%); }
+.menu.pause .page { box-sizing: border-box; width: min(27em, 94vw); padding: 1.5em 1.6em; background: var(--glass); backdrop-filter: blur(18px) saturate(1.2); border-radius: 1.5em; box-shadow: 0 1.5em 5em rgb(20 8 4 / .55); text-shadow: none; }
+.menu h2 { font-size: 1.5em; font-weight: 800; margin: 0 0 .5em .55em; }
+.menu .page > p { font-weight: 600; margin: 0 0 1em .85em; color: #f0e6de; }
+.menu nav, .menu ol { display: grid; gap: .25em; margin: 0; padding: 0; list-style: none; }
+.menu ol { margin-bottom: .5em; }
+.menu li { display: grid; grid-template-columns: 1fr auto; gap: .3em; }
+.menu button { padding: .45em .85em; border-radius: .7em; text-align: left; font-size: 1.12em; font-weight: 800; }
+.menu.title .main button { font-size: 1.35em; }
+.menu button:focus { outline: none; background: #fffaf2; color: #2b211d; text-shadow: none; }
+.menu button:disabled { opacity: .55; cursor: default; }
+.menu small { display: block; font-size: .7em; font-weight: 600; opacity: .85; }
+.menu .slot { display: flex; align-items: center; gap: .8em; min-height: 3.1em; background: rgb(26 20 20 / .5); }
+.menu .slot i { font-style: normal; font-size: 1.3em; opacity: .7; }
+.menu .delete { font-size: .86em; font-weight: 700; }
 
 /* a fight */
 #fight > * { opacity: 0; transition: opacity .2s; }
@@ -135,6 +164,8 @@ kbd { display: inline-grid; place-items: center; box-sizing: border-box; min-wid
   .corner { flex-direction: column; align-items: end; gap: .8em; }
   .mini { order: 0; width: 7em; height: 7em; }
   .place h1 { font-size: 1.8em; }
+  .menu.title { background: rgb(24 12 8 / .55); padding: 1.4em; }
+  .menu header { gap: .8em; } .menu header span { width: 3.6em; height: 3.6em; }
   .order { top: 7.4em; } .message { top: 6.6em; font-size: 1.3em; }
 }
 @media (prefers-reduced-motion: reduce) {

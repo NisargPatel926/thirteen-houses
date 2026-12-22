@@ -1,4 +1,4 @@
-# Thirteen Houses: The Proving
+# Thirteen Houses: The Culling
 
 A 3D web game in the style of a miniature diorama. Thirteen houses, each named for a Roman god, fight for a
 Martian canyon valley. You play Kael of House Mars.
@@ -11,13 +11,17 @@ Martian canyon valley. You play Kael of House Mars.
 Then open http://localhost:5173.
 
 **Controls:** arrow keys to walk, Space to sprint (uses stamina), Z to jump (up ledges too tall to
-step onto), M for the map of the valley, H for the controls, N to mute or unmute sound.
+step onto), M for the map of the valley, H for the controls, N to mute or unmute sound, Esc for the menu.
 Walking through tall grass can start a fight with wild beasts. In battle: arrows to choose,
 Space or Enter to confirm, Esc to go back.
 
+**Saved games:** three slots, kept in this browser. The game saves itself every minute, after fights, on coming to
+a new place and on leaving the page; the menu saves at once. Clearing the browser's site data deletes them.
+
 **Testing helpers** (URL parameters and the browser console):
 
-- `?x=72&z=60` spawns you at a tile; `?visit=apollo` spawns you at a house's gate.
+- `?x=72&z=60` spawns you at a tile; `?visit=apollo` spawns you at a house's gate. Both skip the title and save nothing.
+- `npm test` checks the saved-game code.
 - `?peace` turns off wild encounters; `?zoom=2` renders twice the area (for looking over castles).
 - `__game.teleport(x, z)`, `__game.visit("pluto")`, `__game.fight("wolf", "bear")`.
 
@@ -53,7 +57,9 @@ Space or Enter to confirm, Esc to go back.
   standing stones and crossed by stone bridges.
 - **Interface** (`src/ui/`): HTML over the canvas. Portrait and bars, the name of the place, a round map
   turned with the camera, a map panel and a controls panel (`hud.js`); a fight's plates and commands
-  (`battleUi.js`); the houses' crests as vector shapes (`sigils.js`).
+  (`battleUi.js`); the title card and the Esc menu (`menu.js`); the houses' crests as vector shapes (`sigils.js`).
+- **Saved games** (`src/game/save.js`): versioned objects in the browser's storage. A save that can't be read is
+  shown as damaged, never dropped.
 - **Sound** (`src/audio/sound.js`): all music and effects are synthesised with Web Audio, no audio
   files. Music follows the biome, castles, battles, victory and defeat.
 - **Gates and townsfolk** (`src/world/gates.js`, `src/entities/npcs.js`): every castle gate swings open
