@@ -7,7 +7,8 @@
     "test": "node --test tests/*.test.mjs",
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "region": "node tools/region/bake.mjs"
   },
   "keywords": [],
   "author": "",

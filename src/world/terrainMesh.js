@@ -13,7 +13,7 @@ export const CHUNK = 32;
 
 // Four hues per ground type. The first two mix over broad patches (tens of tiles), the third over patches
 // a few tiles across, the fourth in small blotches: together the painterly drift of a watercolour ground.
-const GROUND = {
+export const GROUND = {
   [T.GRASS]: ["#87902c", "#6f8a2c", "#a8962e", "#527624"],
   [T.GRASS_DRY]: ["#a8983a", "#8f8f30", "#b89c3a", "#728028"],
   [T.SOIL]: ["#96843a", "#868432", "#a88a40", "#6a7a2a"],
@@ -32,12 +32,12 @@ const GROUND = {
   [T.FIELD]: ["#c89a30", "#b88a28", "#dcb040", "#9a7a24"],
 };
 // how strongly the Blender patch's detail shows through, per type
-const DETAIL = {
+export const DETAIL = {
   [T.GRASS]: 0.55, [T.GRASS_DRY]: 0.5, [T.FOREST]: 0.42, [T.SOIL]: 0.6, [T.SAND]: 0.9, [T.ROCK]: 0.6, [T.ROCK_LIGHT]: 0.6, [T.PAVE]: 1,
   [T.ROAD]: 0.8, [T.RIVERBED]: 0.7, [T.SNOW]: 0.8, [T.TUNDRA]: 0.35, [T.ICE]: 0.2, [T.ASH]: 0.7, [T.DUNE]: 1, [T.FIELD]: 1,
 };
 // bare rock on steep ground, per biome: shaded, lit
-const ROCK = {
+export const ROCK = {
   [B.TEMPERATE]: ["#7c6650", "#c2a88a"], [B.FOREST]: ["#6c6250", "#a89c86"], [B.COLD]: ["#7a625c", "#c8b4b8"],
   [B.SNOW]: ["#6e5c60", "#c4b4c0"], [B.ASH]: ["#1e161e", "#40303a"], [B.DESERT]: ["#8a3e22", "#cc6c3a"],
 };

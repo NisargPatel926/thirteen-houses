@@ -94,13 +94,14 @@ const AO_BLUR = /* glsl */ `
   varying vec2 vUv;
   uniform sampler2D tSrc;
   uniform vec2 dir;
+  uniform float edge; // how sharply depth cuts the blur off: less for a view of a whole country
   void main() {
     vec2 c = texture2D(tSrc, vUv).rg;
     float sum = c.r, wsum = 1.0;
     for (int k = -3; k <= 3; k++) {
       if (k == 0) continue;
       vec2 s = texture2D(tSrc, vUv + dir * float(k)).rg;
-      float w = exp(-abs(s.g - c.g) * 4.0) * (1.0 - abs(float(k)) / 4.5);
+      float w = exp(-abs(s.g - c.g) * edge) * (1.0 - abs(float(k)) / 4.5);
       sum += s.r * w;
       wsum += w;
     }
@@ -113,7 +114,7 @@ const FINAL = /* glsl */ `
   uniform sampler2D tScene, tDepth, tBlur, tWide, tBloom, tAO;
   uniform vec2 res;           // render resolution
   uniform float ss;           // ambient-occlusion reach scale (render height / 720)
-  uniform float near, far, focusDist, focusBand, focusRange, aspect, time, bloomK, dofK, aoK;
+  uniform float near, far, focusDist, focusBand, focusRange, aspect, time, bloomK, dofK, aoK, bandK;
   uniform vec3 shaftColor;
   uniform vec3 gLow, gHigh;   // the region's colour grade: tint of the shadows, of the highlights
   uniform float gSat, gExposure, gVignette;
@@ -135,8 +136,8 @@ const FINAL = /* glsl */ `
 
     // depth of field around the focus plane, plus the miniature-look bands at the top and bottom
     float coc = smoothstep(focusBand, focusBand + focusRange, abs(dist - focusDist));
-    coc = max(coc, smoothstep(0.76, 1.05, vUv.y));
-    coc = max(coc, smoothstep(0.17, -0.06, vUv.y) * 0.9);
+    coc = max(coc, smoothstep(0.76, 1.05, vUv.y) * bandK);
+    coc = max(coc, smoothstep(0.17, -0.06, vUv.y) * 0.9 * bandK);
     coc = clamp(coc * dofK, 0.0, 1.0);
     // two strengths of blur, so it grows with distance from the band in focus instead of just fading in
     vec3 col = mix(sharp, blur, smoothstep(0.0, 0.5, coc));
@@ -191,7 +192,7 @@ export class Post {
         near: { value: 1 }, far: { value: 100 }, tanHalf: { value: 0.18 }, aspect: { value: 1 }, aoRadius: { value: 0.75 },
       },
     });
-    this.aoBlurMat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: AO_BLUR, uniforms: { tSrc: { value: null }, dir: { value: new THREE.Vector2() } } });
+    this.aoBlurMat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: AO_BLUR, uniforms: { tSrc: { value: null }, edge: { value: 4 }, dir: { value: new THREE.Vector2() } } });
     this.finalMat = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FINAL,
@@ -199,7 +200,7 @@ export class Post {
         tScene: { value: null }, tDepth: { value: null }, tBlur: { value: null }, tWide: { value: null }, tBloom: { value: null },
         tAO: { value: null }, res: { value: new THREE.Vector2() }, ss: { value: 1 }, near: { value: 1 }, far: { value: 100 },
         focusDist: { value: 30 }, focusBand: { value: 8 }, focusRange: { value: 22 },
-        aspect: { value: 1 }, time: { value: 0 }, bloomK: { value: 0.55 }, dofK: { value: 1 }, aoK: { value: 2.2 },
+        aspect: { value: 1 }, time: { value: 0 }, bloomK: { value: 0.55 }, dofK: { value: 1 }, aoK: { value: 2.2 }, bandK: { value: 1 },
         shaftColor: { value: new THREE.Color("#ffd6a0") },
         gLow: { value: new THREE.Vector3(1, 1, 1) }, gHigh: { value: new THREE.Vector3(1, 1, 1) },
         gSat: { value: 1.2 }, gExposure: { value: 1 }, gVignette: { value: 0.4 },

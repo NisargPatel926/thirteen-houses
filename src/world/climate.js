@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { B, nightAt, woodAt } from "./heightmap.js";
 
-const LOOKS = {
+export const LOOKS = {
   // golden afternoon over olive meadows, teal rivers
   autumn: {
     sun: "#ffecc8", sunK: 3.5, sky: "#b4c4e8", ground: "#6e6a3c", hemiK: 1.25, haze: "#c8bc78",
