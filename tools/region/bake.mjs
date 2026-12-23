@@ -301,7 +301,7 @@ const sites = P.SITES.map((s) => {
   return { ...s, x: at[0], z: at[1], rect: s.rect && [...tile([s.rect[0], s.rect[1]]), ...tile([s.rect[2], s.rect[3]])] };
 });
 { // the summit's broken temple stands on whatever peak the rain left tallest
-  const s = sites.find((q) => q.id === "summit"), [cx, cz] = tile(P.SITES.find((q) => q.id === "summit").at);
+  const s = sites.find((q) => q.id === "coronet"), [cx, cz] = tile(P.SITES.find((q) => q.id === "coronet").at);
   let top = 0;
   for (let z = Math.floor(cz - 60); z < cz + 90; z++) for (let x = Math.floor(cx - 70); x < cx + 70; x++) if (h[idx(x, z)] > top) { top = h[idx(x, z)]; s.x = x; s.z = z; }
   s.level = top + 4;
@@ -317,8 +317,8 @@ const sites = P.SITES.map((s) => {
 for (const t of towns) townBox(t, 30, (x, z, k) => level(k, t.level + (valueNoise(x / 24, z / 24, 70) - 0.5) * 0.5, townDist(t, x, z, 3), clamp((h[k] - t.level) * 0.5, 13, 30)));
 for (const s of sites) {
   if (s.level === undefined) continue;
-  if (s.id === "park") s.rect = [...tile([398, 742]), ...tile([540, 836])];
-  const pad = s.id === "summit" ? 10 : 12;
+  if (s.id === "palpark") s.rect = [...tile([398, 742]), ...tile([540, 836])];
+  const pad = s.id === "coronet" ? 10 : 12;
   const b = s.rect ?? [s.x - s.r, s.z - s.r, s.x + s.r, s.z + s.r];
   for (let z = Math.max(0, Math.floor(b[1] - 30)); z <= Math.min(H - 1, b[3] + 30); z++) for (let x = Math.max(0, Math.floor(b[0] - 30)); x <= Math.min(W - 1, b[2] + 30); x++) {
     const sd = s.rect ? Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - z, 0, z - b[3])) : Math.hypot(x - s.x, z - s.z) - s.r + (valueNoise(x / 6, z / 6, 71) - 0.5) * 2;
@@ -584,7 +584,7 @@ const outTowns = towns.map((t, ti) => {
     }
   }
   // gardens: trees, bushes and flowers in whatever is left, barrels by the walls
-  const greens = st.snow ? ["snowPine"] : st.palms ? ["palm", "palm", "bush"] : t.id === "petalmere" ? ["blossom", "bush", "blossom"] : ["oak", "birch", "gold", "bush", "autumn"];
+  const greens = st.snow ? ["snowPine"] : st.palms ? ["palm", "palm", "bush"] : t.id === "floaroma" ? ["blossom", "bush", "blossom"] : ["oak", "birch", "gold", "bush", "autumn"];
   for (let q = 0; q < area * 0.05; q++) {
     const x = rng.range(bx[0] - 2, bx[2] + 2), z = rng.range(bx[1] - 2, bx[3] + 2), i = Math.round(x), j = Math.round(z);
     if (!inside(i, j) || !land[idx(i, j)] || inland[idx(i, j)] < 2 || wet[idx(i, j)] < 1.6) continue;
@@ -681,7 +681,7 @@ writeFileSync(new URL("../../public/region/land.glb", import.meta.url), Buffer.c
 const round = (o) => JSON.parse(JSON.stringify(o, (_, v) => (typeof v === "number" ? r2(v) : v)));
 const places = {
   towns: outTowns, bridges, portals,
-  sites: sites.map((s) => ({ id: s.id, x: s.x, z: s.z, y: at(s.x, s.z), rect: s.rect, level: s.level, mark: s.mark && { kind: s.mark[0], ...(([x, z]) => ({ x, z, y: at(x, z) }))(s.id === "summit" ? [s.x, s.z] : tile([s.mark[1], s.mark[2]])), turn: (s.mark[3] * Math.PI) / 180 } })),
+  sites: sites.map((s) => ({ id: s.id, x: s.x, z: s.z, y: at(s.x, s.z), rect: s.rect, level: s.level, mark: s.mark && { kind: s.mark[0], ...(([x, z]) => ({ x, z, y: at(x, z) }))(s.id === "coronet" ? [s.x, s.z] : tile([s.mark[1], s.mark[2]])), turn: (s.mark[3] * Math.PI) / 180 } })),
   lone: P.LONE.map(([x, y, turn, roof, wall, snow]) => { const [a, b] = tile([x, y]); return { x: a, z: b, y: at(a, b), turn: (turn * Math.PI) / 180, roof, wall, snow }; }),
   spots: { volcano: [...volcano, P.CONES[1].level] },
 };

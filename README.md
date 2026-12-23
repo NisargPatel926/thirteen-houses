@@ -25,7 +25,7 @@ a new place and on leaving the page; the menu saves at once. Clearing the browse
 - `?peace` turns off wild encounters; `?zoom=2` renders twice the area (for looking over castles).
 - `__game.teleport(x, z)`, `__game.visit("pluto")`, `__game.fight("wolf", "bear")`.
 
-## The Sundered Country
+## Sinnoh
 
 `region.html` is a second page: a whole region to look around in, with no characters. Eighteen towns lie on
 either side of one great range, with a day and night cycle and weather.

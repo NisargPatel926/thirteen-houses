@@ -73,7 +73,7 @@ export class Places {
     }
     for (const q of data.lone) mark(q.x, q.z, 5);
     for (const p of data.portals) mark(p.x, p.z, 6);
-    const R = { cavern: 7, summit: 14, windworks: 9, forge: 9, chateau: 13, threehalls: 15, league: 23, ironmine: 11, moonpool: 9, proving: 21, estate: 0, park: 0, starmeadow: 3, baths: 0, battlepark: 0 };
+    const R = { cavern: 7, summit: 14, windworks: 9, resthouse: 7, chateau: 13, ironworks: 15, league: 23, ironmine: 11, moonpool: 9, proving: 21, estate: 0, park: 0, starmeadow: 3, baths: 0, battlepark: 0 };
     for (const s of data.sites) if (s.mark) { mark(s.mark.x, s.mark.z, R[s.mark.kind] ?? 0); if (["estate", "battlepark"].includes(s.mark.kind)) for (let z = s.rect[1]; z < s.rect[3]; z++) for (let x = s.rect[0]; x < s.rect[2]; x++) this.occ.set(Math.floor(z) * 4096 + Math.floor(x), 1); }
   }
   busy(x, z) { return this.occ.has(Math.floor(z) * 4096 + Math.floor(x)); }

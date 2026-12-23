@@ -233,12 +233,19 @@ export const LANDMARKS = {
     for (const [x, z, h] of [[-26, 14, 15], [-14, 19, 13], [2, 20, 15], [17, 17, 13], [30, 12, 15], [-36, 6, 13], [40, 4, 12]]) { const w = b.at(x, 0, z), y = c.land.heightAt(w[0], w[2]); if (y < c.land.topAt(w[0], w[2]) - 0.1) continue; mill(b, f, c, x, y - b.o[1], z, -0.25 + (x % 5) * 0.06, h, "#4a78a0"); }
   },
   span() {},
-  forge(b, f, c) { hallOf(b, f, 0, 0, 0, 10, 8, 4.8, { wall: "#b89a84", m: M.stone, roof: "#a8402e" }); b.box(3, 0, -3, 2.4, 11, 2.4, M.stone, BRICK); b.puff(3, 11.4, -3, 2.6, "#7a7274"); f.door(0, 0, 4, 0, { w: 2.2, h: 2.8 }); b.quad([2, 0.4, 4.08], [4, 0.4, 4.08], [4, 2.4, 4.08], [2, 2.4, 4.08], M.lamp, "#ff8a30"); b.lamp(3, 1.4, 5, 8, "#ff8a40"); f.box(-6.5, 0, 2, 2.6, 1.4, 4, M.logs, "#8a6a4a"); f.box(6, 0, 4, 1.4, 0.9, 0.7, M.plain, DARK); },
+  // three furnace halls side by side, each with its stack
+  ironworks(b, f) {
+    for (const x of [-9, 0, 9]) {
+      hallOf(b, f, x, 0, 0, 7.4, 13, 5, { wall: "#6e6a70", m: M.stone, roof: "#4a4650", axis: "z" }); b.box(x, -0.5, 0, 8.2, 1, 13.8, M.stone, "#8a8490");
+      b.box(x + 2, 0, -4.4, 2, 13, 2, M.stone, BRICK); b.puff(x + 2, 13.4, -4.4, 2.4, "#7a7274");
+      f.door(x, 0.4, 6.5, 0, { w: 2.2, h: 2.8 }); for (const s of [1, -1]) b.quad([x + s * 2.4 - 0.7, 1, 6.6], [x + s * 2.4 + 0.7, 1, 6.6], [x + s * 2.4 + 0.7, 3, 6.6], [x + s * 2.4 - 0.7, 3, 6.6], M.lamp, "#ff8a30"); b.lamp(x, 2, 8.4, 9, "#ff9a4a");
+    }
+  },
+  resthouse(b, f) { hallOf(b, f, 0, 0, 0, 9, 7, 4, { wall: "#e2ccac", roof: "#c8683a" }); b.box(2.6, 3, -1.4, 1.1, 5, 1.1, M.stone, BRICK); b.puff(2.6, 8.4, -1.4, 1); f.door(0, 0, 3.5, 0, { w: 1.6, h: 2.4 }); b.lamp(1.8, 2.4, 4.4, 8); },
   chateau(b, f, c) {
     const w = "#b8a878", R = "#6a5426"; hallOf(b, f, 0, 0, -1, 18, 9, 8.6, { wall: w, m: M.stone, roof: R, floors: 2, rh: 5 }); for (const s of [1, -1]) { drumTower(b, f, s * 9, 0, 3, 2.6, 12, { wall: w, roof: R }); hallOf(b, f, s * 5.4, 0, 3.4, 4.6, 5, 9, { wall: w, m: M.stone, roof: R, axis: "z", floors: 2 }); } f.door(0, 0, 3.6, 0, { w: 2.2, h: 3.4, hex: "#4a2c1c" });
     for (const s of [1, -1]) { for (let k = 0; k < 8; k++) b.box(s * (3 + k * 1.6), -0.2, 11, 0.16, 2.4, 0.16, M.plain, DARK); b.box(s * 8.6, 1.9, 11, 11.4, 0.12, 0.12, M.plain, DARK); b.box(s * 2, -0.3, 11, 1, 3.4, 1, M.stone, GREY); c.tree("dead", ...b.at(s * 7, 0, 8.4), 1.7); }
   },
-  threehalls(b, f, c) { for (const x of [-9, 0, 9]) { const S = shade("#9a968c", 0.95 + (x + 9) * 0.004); b.box(x, -0.5, 0, 7, 0.9, 15, M.flag, S); for (const s of [1, -1]) for (let k = 0; k < 6; k++) { const h = [6, 6.4, 3, 6, 4.4, 1.6][(k + (x > 0 ? 2 : 0) + (s > 0 ? 1 : 0)) % 6]; b.box(x + s * 3, 0.4, -6 + k * 2.4, 0.9, h, 1.1, M.stone, S); if (k < 5) b.box(x + s * 3, 0.4, -4.8 + k * 2.4, 0.5, h * 0.42, 1.4, M.stone, shade(S, 0.9)); } b.box(x, 0.4, -7, 6.6, 7, 0.9, M.stone, S); b.tri([x - 3.3, 7.4, -6.5], [x + 3.3, 7.4, -6.5], [x, 10, -6.5], M.stone, S); b.quad([x - 0.9, 3, -6.5], [x + 0.9, 3, -6.5], [x + 0.9, 5.4, -6.5], [x - 0.9, 5.4, -6.5], M.plain, "#20242e"); } },
   park(b, f, c) {
     // hedged lawns, a lakeside pavilion, the gatehouse and the drowned tower
     const G = (x, z) => { const w = b.at(x, 0, z); return c.land.heightAt(w[0], w[2]) - b.o[1]; }, dry = (x, z) => { const w = b.at(x, 0, z); return c.land.heightAt(w[0], w[2]) > c.land.topAt(w[0], w[2]) - 0.05 && c.land.roadD[c.land.idx(w[0], w[2])] > 90; };

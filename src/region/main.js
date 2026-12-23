@@ -1,4 +1,4 @@
-// The Sundered Country: a whole region to look around in, with no one in it. Entry point of region.html.
+// Sinnoh: a whole region to look around in, with no one in it. Entry point of region.html.
 
 import "@fontsource-variable/nunito";
 import * as THREE from "three";
@@ -57,11 +57,11 @@ async function start() {
 
   // ---- places to go ------------------------------------------------------------------------------------------
   const spots = [
-    ...TOWNS.map((t) => { const p = data.towns.find((q) => q.id === t.id); return { id: t.id, name: t.name, sub: t.sub, town: 1, big: 0, x: p.centre[0], z: p.centre[1], y: p.level, r: p.radius, top: 16, music: t.music, go: { view: p.radius * 1.55, tilt: 40 * DEG, yaw: (t.yaw ?? 0) * DEG } }; }),
-    ...SITES.map((s) => { const [x, z] = tile(s.at); return { id: s.id, name: s.name, sub: s.sub, town: 0, big: ["summit", "volcano", "crownstair"].includes(s.id) ? 1 : 0, x, z, y: land.topAt(x, z), r: s.view * 0.5, top: 14, music: s.music, go: { view: s.view, tilt: (s.tilt ?? 38) * DEG, yaw: (s.yaw ?? 0) * DEG } }; }),
+    ...TOWNS.map((t) => { const p = data.towns.find((q) => q.id === t.id); return { id: t.id, name: t.name, full: t.full ?? t.name, sub: t.sub, town: 1, big: 0, x: p.centre[0], z: p.centre[1], y: p.level, r: p.radius, top: 16, music: t.music, go: { view: p.radius * 1.55, tilt: 40 * DEG, yaw: (t.yaw ?? 0) * DEG } }; }),
+    ...SITES.map((s) => { const [x, z] = tile(s.at); const tag = s.tag && tile(s.tag); return { id: s.id, tag: tag && { x: tag[0], y: land.topAt(...tag), z: tag[1] }, name: s.name, full: s.name, sub: s.sub, town: 0, big: ["coronet", "stark", "league"].includes(s.id) ? 1 : 0, x, z, y: land.topAt(x, z), r: s.view * 0.5, top: 14, music: s.music, go: { view: s.view, tilt: (s.tilt ?? 38) * DEG, yaw: (s.yaw ?? 0) * DEG } }; }),
   ];
   const whole = () => { const a = camera.aspect; return { x: W / 2, z: H / 2 + 120, view: clamp(a > 1.28 ? 1720 : 2050 / Math.max(0.6, a), 900, 3300), tilt: 62 * DEG, yaw: 0 }; };
-  const go = (id) => { const s = spots.find((q) => q.id === id); const a = camera.aspect; rig.flyTo({ x: s.x, z: s.z, ...s.go, view: s.go.view * (a < 1 ? 1.35 : 1) }); ui.place(s.name, s.sub); };
+  const go = (id) => { const s = spots.find((q) => q.id === id); const a = camera.aspect; rig.flyTo({ x: s.x, z: s.z, ...s.go, view: s.go.view * (a < 1 ? 1.35 : 1) }); ui.place(s.full, s.sub); };
   let running = true;
   const wake = () => { sound.unlock(); airs.start(); };
   const ui = new Ui($("#ui"), spots, {
@@ -157,10 +157,10 @@ async function start() {
     if (frames % 15 === 0 && !rig.flight) {
       let best = null, bd = 1.25;
       if (n.view < 620) for (const s of spots) { const d = Math.hypot(s.x - n.x, s.z - n.z) / (s.r + n.view * 0.16); if (d < bd) { bd = d; best = s; } }
-      if (best) ui.place(best.name, best.sub);
-      else if (n.view >= 620) ui.place("The Sundered Country", "One range, two coasts, eighteen towns");
-      else if (rig.y > 60) ui.place("The Spine", "Nobody has ever walked all of it");
-      else ui.place(land.topAt(n.x, n.z) < 0.5 ? "Open water" : rig.now.x < tile([566, 0])[0] ? "The western country" : "The eastern country", "");
+      if (best) ui.place(best.full, best.sub);
+      else if (n.view >= 620) ui.place("Sinnoh", "One range, two coasts, eighteen towns");
+      else if (rig.y > 60) ui.place("Mt. Coronet", "Nobody has ever walked all of it");
+      else ui.place(land.topAt(n.x, n.z) < 0.5 ? "Open water" : rig.now.x < tile([566, 0])[0] ? "Western Sinnoh" : "Eastern Sinnoh", "");
       if (here !== best) { here = best; }
       if (sound.unlocked) sound.setScene(best?.music ?? (sky.w.winter > 0.5 ? "snow" : ENV.night.value > 0.6 ? "cold" : "field"));
     }

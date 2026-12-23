@@ -43,13 +43,13 @@ export class Ui {
     window.addEventListener("keydown", (e) => { if (e.key === "Escape") this.open(false); if (e.target.closest?.("input, button")) return; if (e.key === " ") { e.preventDefault(); on.run(); } if (e.key.toLowerCase() === "m") on.map(); if (e.key.toLowerCase() === "p") this.open(!this.sheet.classList.contains("open")); });
     this.labels = spots.map((s) => {
       const b = document.createElement("button");
-      b.className = "name" + (s.town ? " town" : ""); b.dataset.go = s.id; b.textContent = s.name; b.tabIndex = -1; b.hidden = true;
+      b.className = "name" + (s.town || s.tag ? " town" : ""); b.dataset.go = s.id; b.textContent = s.name; b.tabIndex = -1; b.hidden = true;
       this.names.append(b);
       return { s, b, on: false, x: 0, y: 0 };
     });
     this.running = null;
   }
-  rows(list) { return list.map((p) => `<li><button data-go="${p.id}"><b>${p.name}</b><span>${p.sub}</span></button></li>`).join(""); }
+  rows(list) { return list.map((p) => `<li><button data-go="${p.id}"><b>${p.full ?? p.name}</b><span>${p.sub}</span></button></li>`).join(""); }
   open(v) { this.sheet.classList.toggle("open", v); this.sheet.inert = !v; if (v) this.sheet.querySelector("header button").focus({ preventScroll: true }); }
   place(name, sub) { if (this.h1.textContent === name) return; this.h1.textContent = name; this.sub.textContent = sub; for (const e of [this.h1, this.sub]) { e.style.animation = "none"; void e.offsetWidth; e.style.animation = ""; } }
   time(hour, running) {
@@ -67,8 +67,8 @@ export class Ui {
   layout(camera, rig, land, full) {
     const w = this.root.clientWidth, h = this.root.clientHeight, v = this.v ??= camera.position.clone(), em = this.em ??= parseFloat(getComputedStyle(this.names).fontSize), view = rig.now.view, shown = [], c = camera.position;
     for (const L of this.labels) {
-      const { s } = L;
-      v.set(s.x, s.y + (view > 500 ? 0 : s.top), s.z).project(camera);
+      const { s } = L, p = view > 700 && s.tag ? s.tag : s; // from far up a range is named along its length
+      v.set(p.x, p.y + (view > 500 ? 0 : s.top), p.z).project(camera);
       L.x = ((v.x + 1) / 2) * w; L.y = ((1 - v.y) / 2) * h;
       L.in = v.z < 1 && L.x > 30 && L.x < w - 30 && L.y > 60 && L.y < h - 130;
       L.d = Math.hypot(s.x - c.x, s.y - c.y, s.z - c.z);
@@ -79,7 +79,7 @@ export class Ui {
     }
     const small = w < 700;
     for (const L of [...this.labels].sort((a, b) => b.s.town - a.s.town || b.s.big - a.s.big || a.d - b.d)) {
-      const ww = L.s.name.length * em * (L.s.town ? 0.58 : 0.46) + 10, hh = em * 1.7, far = L.s.town || view < (small ? 520 : 1100) || L.s.big;
+      const ww = L.s.name.length * em * (L.s.town || L.s.tag ? 0.53 : 0.44) + 4, hh = em * 1.25, far = L.s.town || view < (small ? 520 : 1100) || L.s.big;
       let ok = L.in && !L.hid && far && view > 62 && L.d < rig.dist * 1.5 + 900;
       for (const o of shown) if (ok && Math.abs(o.x - L.x) < (o.ww + ww) / 2 && Math.abs(o.y - L.y) < (o.hh + hh) / 2) ok = false;
       if (ok) shown.push({ x: L.x, y: L.y, ww, hh });
