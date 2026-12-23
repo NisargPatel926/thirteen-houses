@@ -1,6 +1,7 @@
 // The interface while exploring, laid over the world in plain HTML: Kael's portrait with health and stamina
 // (top left), the name of the place (bottom left), a round map turned the way the camera looks (bottom right),
-// and two panels that open over the game: the map of the valley (M) and the controls (H).
+// and two panels that open over the game: the map of the valley (M) and the controls (H). The title card and
+// the Esc menu are in menu.js.
 
 import { HOUSES, PLAYER, WORLD_W, WORLD_H, CAMERA } from "../config.js";
 import { sigilSvg, drawSigil } from "./sigils.js";
@@ -29,6 +30,7 @@ const CONTROLS = `
       ${row(key("Z"), "Jump", "Clears ledges and low walls")}
       ${row(key("M"), "Map of the valley")}
       ${row(key("N"), "Sound", `<span class="mute"></span>`)}
+      ${row(key("Esc"), "Menu", "Save, load or quit")}
       ${row(key("H"), "Open or close this panel")}
     </ul></section>
     <section><h3>In a fight</h3><ul>
@@ -61,7 +63,7 @@ export class Hud {
       </div>`);
     this.placeEl = el("place", `<h1></h1><p></p>`);
     this.corner = el("corner", `<canvas class="mini" aria-label="Map around Kael"></canvas>
-      <div class="chips"><button data-open="map">${key("M")}Map</button><button data-open="help">${key("H")}Controls</button></div>`);
+      <div class="chips"><button data-open="map">${key("M")}Map</button><button data-open="help">${key("H")}Controls</button><button data-open="menu">${key("Esc")}Menu</button></div>`);
     this.mapEl = el("sheet map", `<header><h2>The Proving</h2><p>Valles Marineris</p><button class="close" aria-label="Close map">${key("Esc")}</button></header>
       <div class="valley"><img src="models/map.webp" alt="Map of the valley">
         ${HOUSES.map((h) => `<div class="hall${h.player ? " home" : ""}" style="left:${h.u * 100}%;top:${h.v * 100}%;--house:${h.color};--dark:${h.dark}"><span>${sigilSvg(h.sigil)}</span><em>${h.name}</em></div>`).join("")}
@@ -69,8 +71,10 @@ export class Hud {
       </div>`);
     this.helpEl = el("sheet help", CONTROLS);
     this.start = el("start", "Click to play");
+    this.noteEl = el("note");
+    this.noteEl.setAttribute("role", "status");
     this.fade = el("fade");
-    root.append(this.status, this.placeEl, this.corner, this.mapEl, this.helpEl, this.start, this.fade);
+    root.append(this.status, this.placeEl, this.corner, this.start, this.mapEl, this.helpEl, this.noteEl, this.fade);
 
     const $ = (e, q) => e.querySelector(q);
     this.$ = {
@@ -81,7 +85,8 @@ export class Hud {
     };
     root.addEventListener("click", (e) => {
       const open = e.target.closest("[data-open]");
-      if (open) this.toggle(open.dataset.open);
+      if (open?.dataset.open === "menu") this.actions.menu();
+      else if (open) this.toggle(open.dataset.open);
       else if (e.target.closest(".close")) this.toggle(null);
       // hand the keyboard back to the game: Space must not press the button again
       if (e.target.closest("button")) document.activeElement?.blur();
@@ -108,6 +113,32 @@ export class Hud {
     this.actions.opened?.(this.panel);
   }
 
+  /** Go dark, do something out of sight, and come back. */
+  cover(act) {
+    if (this.covering) return;
+    this.covering = true;
+    this.fade.classList.remove("gone");
+    setTimeout(() => {
+      act();
+      this.covering = false;
+      this.fade.classList.add("gone");
+    }, 450);
+  }
+
+  /** A word at the top of the screen for a moment. */
+  note(text) {
+    this.noteEl.textContent = text;
+    for (const a of this.noteEl.getAnimations()) a.cancel();
+    this.noteEl.animate([{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], 2200);
+  }
+
+  /** The name and second line for where Kael stands: a house's lands, or a region. */
+  placeOf(player) {
+    const k = this.map.idx(Math.floor(player.pos.x), Math.floor(player.pos.z));
+    const t = this.map.territory[k] ?? -1, r = this.map.region[k];
+    return t >= 0 ? ["House " + HOUSES[t].name, HOUSES[t].hall] : [REGIONS[r]?.name ?? "", REGIONS[r]?.sub ?? ""];
+  }
+
   /** Set a property only when it changes, so the page isn't laid out again every frame. */
   put(id, value, apply) {
     if (this.shown[id] === value) return;
@@ -132,10 +163,7 @@ export class Hud {
     this.put("focus", document.hasFocus(), (v) => this.start.classList.toggle("on", !v));
 
     // the place: a house's lands or a region, once Kael has been in it for a moment
-    const k = this.map.idx(Math.floor(player.pos.x), Math.floor(player.pos.z));
-    const t = this.map.territory[k] ?? -1, r = this.map.region[k];
-    const name = t >= 0 ? "House " + HOUSES[t].name : REGIONS[r]?.name ?? "";
-    const sub = t >= 0 ? HOUSES[t].hall : REGIONS[r]?.sub ?? "";
+    const [name, sub] = this.placeOf(player);
     this.wantFor = name === this.want ? this.wantFor + dt : 0;
     this.want = name;
     if (name !== this.place && (this.wantFor > 0.6 || !this.place)) {

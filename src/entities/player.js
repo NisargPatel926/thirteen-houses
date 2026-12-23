@@ -246,6 +246,25 @@ export class Player {
     d.m.position.set(this.pos.x + (Math.random() - 0.5) * 0.3, this.pos.y + 0.08, this.pos.z + (Math.random() - 0.5) * 0.2);
   }
 
+  /** Everything about Kael that a saved game keeps. */
+  snapshot() {
+    const { level, xp, hp, maxHp, stamina, maxStamina, atk, def, spd } = this;
+    const at = this.footing ?? this.pos; // where Kael last stood, not the middle of a jump
+    return { x: at.x, z: at.z, level, xp, hp, maxHp, stamina, maxStamina, atk, def, spd };
+  }
+
+  /** Take up a saved game's strength, or start afresh. Where Kael stands is up to the caller. */
+  restore(s) {
+    const P = PLAYER;
+    const { level, xp, hp, maxHp, stamina, maxStamina, atk, def, spd } = s ?? {
+      level: P.level, xp: 0, hp: P.maxHp, maxHp: P.maxHp, stamina: P.maxStamina, maxStamina: P.maxStamina, atk: P.atk, def: P.def, spd: P.spd,
+    };
+    Object.assign(this, { level, xp, hp, maxHp, stamina, maxStamina, atk, def, spd });
+    this.exhausted = this.air = this.moving = this.sprinting = false;
+    this.restTimer = this.vy = this.brushWalked = 0;
+    this.facing = "down";
+  }
+
   /** Experience to the next level. */
   get xpNeeded() {
     return xpToNext(this.level);

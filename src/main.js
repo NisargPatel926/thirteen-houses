@@ -1,4 +1,4 @@
-// Thirteen Houses: The Proving. Boots the valley, House Mars's castle, Kael, and the diorama renderer.
+// Thirteen Houses: The Culling. Boots the valley, House Mars's castle, Kael, and the diorama renderer.
 
 import "@fontsource-variable/nunito";
 import * as THREE from "three";
@@ -21,6 +21,8 @@ import { loadCreatures } from "./entities/models.js";
 import { Player } from "./entities/player.js";
 import { Townsfolk } from "./entities/npcs.js";
 import { Hud } from "./ui/hud.js";
+import { Menu } from "./ui/menu.js";
+import { Saves } from "./game/save.js";
 import { Battle } from "./battle/battle.js";
 import { Sound } from "./audio/sound.js";
 import { BattleStage } from "./battle/stage.js";
@@ -103,11 +105,11 @@ for (const [u, v] of [[0.69, 0.86], [0.11, 0.42], [0.93, 0.55]]) fx.addMover("bi
 
 // --- player
 const params = new URLSearchParams(location.search);
-const saved = window.claude?.hot?.data?.pos;
+const hot = window.claude?.hot?.data; // the game under way when the page last reloaded for a new version
 const visitFort = forts.list.find((f) => f.house.id === params.get("visit"));
 const spawn = params.has("x")
   ? { x: +params.get("x"), z: +params.get("z") }
-  : visitFort ? { x: visitFort.gate.x + 0.5, z: visitFort.gate.z + 4 } : saved ?? castle.spawn;
+  : visitFort ? { x: visitFort.gate.x + 0.5, z: visitFort.gate.z + 4 } : hot?.player ?? castle.spawn;
 const player = new Player(scene, map, pitch, spawn);
 player.yaw = YAW;
 // guards at every gate, and townsfolk in each house's livery walking in and out
@@ -115,7 +117,7 @@ const folk = new Townsfolk(scene, map, pitch, [
   { house: HOUSES.find((h) => h.id === "mars"), gate: castle.gate, people: castle.people },
   ...forts.list.map((f) => ({ house: f.house, gate: f.gate })),
 ]);
-player.stats = window.claude?.hot?.data?.stats;
+if (hot?.player) player.restore(hot.player);
 chunks.update(player.pos.x, player.pos.z, true);
 
 // --- camera: a fixed tilt, far enough back to show CAMERA.viewH world units top to bottom
@@ -130,6 +132,76 @@ const post = new Post(renderer);
 const hud = new Hud(document.getElementById("ui"), map, {
   muted: () => sound.muted,
   opened: () => sound.ui("map"),
+  menu: () => pause(),
+});
+
+// --- the title card, the Esc menu and saved games. `slot` is the save being played, or null when the page was
+//     opened at a spot for testing (?x=&z= or ?visit=), which skips the title and saves nothing.
+const saves = new Saves();
+const game = { slot: hot?.slot ?? null, seconds: hot?.seconds ?? 0, sinceSave: 0, place: "", failed: false };
+const AUTOSAVE = 60; // seconds
+function save(loud = false) {
+  if (game.slot === null || battle.active || menu.mode === "title") return false;
+  const ok = saves.write(game.slot, { player: player.snapshot(), place: hud.placeOf(player)[0], seconds: game.seconds });
+  game.sinceSave = 0;
+  if (loud && ok) hud.note("Game saved");
+  if (!ok && (loud || !game.failed)) hud.note("This game couldn't be saved. The browser is blocking storage, or it is full.");
+  game.failed = !ok;
+  return ok;
+}
+/** Put Kael into a saved game, or at the start of a new one, and play. */
+function play(slot, data) {
+  hud.cover(() => {
+    menu.close();
+    player.restore(data?.player);
+    game.slot = slot;
+    game.seconds = data?.seconds ?? 0;
+    game.failed = false;
+    const at = data && player.groundAt(data.player.x, data.player.z) !== null ? data.player : castle.spawn;
+    window.__game.teleport(at.x, at.z);
+    calm = 3;
+    encounterAt = nextEncounter();
+    showTitle(false);
+    save();
+  });
+}
+function showTitle(on) {
+  hud.root.classList.toggle("titled", on);
+  if (on) {
+    if (hud.panel) hud.toggle(null);
+    game.slot = null;
+    player.restore(null);
+    window.__game.teleport(castle.spawn.x, castle.spawn.z);
+    menu.open("title");
+  }
+}
+function pause() {
+  if (menu.mode || battle.active || hud.covering) return;
+  if (hud.panel) hud.toggle(null);
+  keys.clear();
+  player.moving = player.sprinting = false;
+  sound.ui("map");
+  menu.open("pause");
+}
+const menu = new Menu(hud.root, hud.mapEl, saves, {
+  start: (slot) => play(slot, null),
+  load: (slot) => {
+    const s = saves.read(slot);
+    if (s.state === "ok") play(slot, s.data);
+  },
+  resume: () => menu.close(),
+  save: () => {
+    if (game.slot === null) hud.note("Start from the title to save a game");
+    else save(true);
+    menu.close();
+  },
+  quit: () => {
+    // don't walk away from a game that couldn't be kept
+    if (game.slot !== null && !save(true)) return;
+    hud.cover(() => showTitle(true));
+  },
+  controls: () => hud.toggle("help"),
+  removed: (slot) => { if (slot === game.slot) game.slot = null; }, // deleted while playing it: stop saving there
 });
 
 // --- wild encounters: walking through tall grass, every so many tiles a beast springs out
@@ -163,6 +235,7 @@ battle.onEnd = (result) => {
     player.stamina = player.maxStamina;
     window.__game.teleport(castle.spawn.x, castle.spawn.z);
   }
+  save();
 };
 
 function resize() {
@@ -194,6 +267,15 @@ resize();
 // --- input
 const keys = new Set();
 window.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return; // the browser's own shortcuts
+  if (hud.covering) return void e.preventDefault();
+  if (menu.mode) {
+    // the controls panel may be open over the menu
+    if (hud.panel) { if (!e.repeat && (e.code === "Escape" || e.code === "KeyH")) hud.toggle(null); e.preventDefault(); }
+    else if (e.code === "KeyN" && !e.repeat) sound.toggleMute();
+    else menu.key(e);
+    return;
+  }
   if (e.code.startsWith("Arrow") || e.code === "Space") e.preventDefault();
   if (battle.active) {
     if (!e.repeat) battle.key(e.code);
@@ -203,14 +285,16 @@ window.addEventListener("keydown", (e) => {
   if (e.repeat) return;
   if (e.code === "KeyM") hud.toggle("map");
   if (e.code === "KeyH" || e.key === "?") hud.toggle("help");
-  if (e.code === "Escape" && hud.panel) hud.toggle(null);
+  if (e.code === "Escape") { if (hud.panel) hud.toggle(null); else pause(); }
   if (e.code === "KeyN") sound.toggleMute();
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 window.addEventListener("blur", () => keys.clear());
 
-// keep Kael where they stood across a page reload or a new version
-window.claude?.hot?.snapshot?.(() => ({ pos: { x: player.pos.x, z: player.pos.z }, stats: player.stats }));
+// keep the game going across a new version of the page, and save it when the page is left
+window.claude?.hot?.snapshot?.(() => (menu.mode === "title" ? {} : { player: player.snapshot(), slot: game.slot, seconds: game.seconds }));
+document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
+window.addEventListener("pagehide", () => save());
 window.addEventListener("pointerdown", () => window.focus());
 
 // --- loop
@@ -218,6 +302,7 @@ const timer = new THREE.Timer();
 timer.connect(document);
 let time = 0;
 let framing = false;
+const NO_KEYS = new Set();
 
 // what plays where: castle airs near any stronghold's gate, otherwise the region's own theme
 const BIOME_MUSIC = ["field", "cold", "snow", "ash", "desert", "field"];
@@ -243,21 +328,30 @@ function applyLook(dt) {
 }
 function frame() {
   timer.update();
-  const dt = Math.min(0.05, timer.getDelta());
+  const real = timer.getDelta(), dt = Math.min(0.05, real);
   time += dt;
+  const playing = !menu.mode && !hud.covering;
 
   sound.update(dt);
   battle.update(dt);
   if (!battle.active) {
     sound.setScene(musicFor());
-    player.update(dt, keys);
+    player.update(dt, playing ? keys : NO_KEYS);
+    if (!player.air) (player.footing ??= new THREE.Vector3()).copy(player.pos);
     for (const e of player.events) {
       if (e.type === "step") sound.step(e.surface);
       else if (e.type === "jump") sound.jump();
       else if (e.type === "land") sound.land(e.surface, e.hard);
     }
     player.events.length = 0;
-    checkEncounter(dt);
+    if (playing) checkEncounter(dt);
+  }
+  if (playing) {
+    game.seconds += Math.min(1, real);
+    game.sinceSave += Math.min(1, real);
+    // save every so often, and on coming to a new place
+    if (!battle.active && (game.sinceSave > AUTOSAVE || (hud.place && game.place && hud.place !== game.place))) save();
+    game.place = hud.place || game.place;
   }
   hud.update(dt, player, battle.showing);
 
@@ -268,7 +362,15 @@ function frame() {
   } else {
     if (framing) { camTarget.set(player.pos.x, player.pos.y + 1, player.pos.z); setCamDist(camBase); camYaw = YAW; }
     framing = false;
-    camTarget.lerp(new THREE.Vector3(player.pos.x, player.pos.y + 1, player.pos.z), Math.min(1, dt * 6));
+    if (menu.mode === "title") {
+      // the title card: drift around the castle gate, which sits right of the words
+      camYaw = YAW + Math.sin(time * 0.07) * 0.12;
+      const aside = Math.min(9, 5.2 * camera.aspect);
+      camTarget.set(castle.gate.x - Math.cos(camYaw) * aside, castle.gate.y + 2, castle.gate.z + Math.sin(camYaw) * aside);
+    } else {
+      if (camYaw !== YAW) { camYaw = YAW; camTarget.copy(player.pos); }
+      camTarget.lerp(new THREE.Vector3(player.pos.x, player.pos.y + 1, player.pos.z), Math.min(1, dt * 6));
+    }
   }
   const flat = Math.cos(pitch) * camDist;
   camera.position.set(
@@ -302,17 +404,18 @@ function frame() {
   battle.draw();
   requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
 
 // handy in the console: __game.player.pos, __game.teleport(x, z)
 window.__game = {
+  menu, saves, session: game, save,
   player, map, castle, forts, folk, gates, sound, scene, camera, renderer, fx, chunks, battle, stage, hud, flora, post,
   /** Start a fight now: __game.fight("wolf", "wolf") */
   fight(...kinds) {
     startBattle(kinds.map((k) => makeBeast(k, 1)));
   },
   teleport(x, z) {
-    player.pos.set(x, map.heightAt(x, z), z);
+    player.pos.set(x, player.groundAt(x, z) ?? map.heightAt(x, z), z);
+    player.footing = null;
     camTarget.copy(player.pos);
     hud.place = ""; // name the new place at once
     chunks.update(x, z, true);
@@ -324,3 +427,7 @@ window.__game = {
     this.teleport(f.gate.x + 0.5, f.gate.z + 4);
   },
 };
+
+if (!hot?.player && !["x", "visit"].some((k) => params.has(k))) showTitle(true);
+document.getElementById("loading")?.remove();
+requestAnimationFrame(frame);

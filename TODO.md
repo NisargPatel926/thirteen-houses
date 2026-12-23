@@ -43,5 +43,5 @@
 - [x] Audio: music per region, castles and battles, footsteps per surface, menu and battle effects
 - [ ] Audio: fire crackle near braziers, ambient birds and wind
 - [ ] Gamepad and touch controls
-- [ ] Save/load
+- [x] Save/load: title card, three slots, autosave
 - [ ] Code-split three.js chunk; cap pixelfx effects updated per frame
