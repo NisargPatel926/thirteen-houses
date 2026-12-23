@@ -279,7 +279,6 @@ export function buildCastle(map, scene) {
     solid(x0, I.z0, x0 + 1, I.z0 + 4);
     for (const [bx, bz] of [[x1 - 0.6, I.z0 + 3.4], [x1 - 1.4, I.z0 + 3.6], [x1 - 0.7, I.z0 + 2.6]]) prop("pBarrel", bx, bz);
     solid(x1 - 2, I.z0 + 2, x1, I.z0 + 4);
-    people.push({ kind: "guard", x: x0 + 2.5, z: midZ + 3.4, face: -1.2 });
   }
   // east wing: the feast hall to the south, the war room to the north
   {
@@ -292,7 +291,7 @@ export function buildCastle(map, scene) {
     solid(mx - 1, I.z0 + 1, mx + 1, I.z0 + 4);
     fx.push({ kind: "brazier", x: x1 - 0.6, y: y + 0.08, z: I.z0 + 0.6, light: { intensity: 12, distance: 7, dy: 0.8 }, cull: 40 });
     solid(x1 - 1, I.z0, x1, I.z0 + 1);
-    people.push({ kind: "noble", x: mx - 1.5, z: I.z0 + 2.2, face: 1.6 }, { kind: "villager", x: mx + 1.9, z: midZ + 1.5, face: -0.3 });
+    people.push({ kind: "noble", x: mx - 1.5, z: I.z0 + 2.2, face: 1.6 });
   }
   fx.push({ kind: "torch", x: cx - 3.9, y: y + 2.2, z: I.z1 - 2, light: { intensity: 7, distance: 6, dy: 0.5 }, cull: 40 });
   fx.push({ kind: "torch", x: cx + 3.9, y: y + 2.2, z: I.z1 - 2, light: { intensity: 7, distance: 6, dy: 0.5 }, cull: 40 });
@@ -368,6 +367,22 @@ export function buildCastle(map, scene) {
     gate,
     courtyard: { x: cx, y, z: K.z1 + 4 },
     spawn: { x: cx + 0.5, z: Z1 + 5.5 },
+    // where House Mars's five spend their day (never where the gatehouse or the wall hides them from the camera), and where they stand when called to the throne room
+    posts: {
+      tullia: { x: cx + 7, z: K.z1 + 1.8, face: 0.7 },
+      decimus: { x: cx - 9.4, z: K.z1 + 1.7, face: 0.3 },
+      oswin: { x: cx + 7.3, z: midZ + 1.6, face: 0.3 },
+      ione: { x: cx - 7.2, z: midZ + 3.2, face: 0.5 },
+      sabra: { x: cx - 10.6, z: Z1 + 3.4, face: 0.5 },
+    },
+    council: {
+      kael: { x: cx, z: I.z0 + 7.2 },
+      decimus: { x: cx - 0.2, z: I.z0 + 4.7, face: 0 },
+      tullia: { x: cx - 2.1, z: I.z0 + 6.1, face: 1.1 },
+      oswin: { x: cx + 2.1, z: I.z0 + 6.3, face: -1.1 },
+      ione: { x: cx + 2.0, z: I.z0 + 8.4, face: -2.0 },
+      sabra: { x: cx - 2.2, z: I.z0 + 8.6, face: 2.0 },
+    },
     bounds: { X0, X1, Z0, Z1 },
   };
 }

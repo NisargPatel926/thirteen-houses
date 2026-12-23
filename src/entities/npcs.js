@@ -16,9 +16,11 @@ export class Townsfolk {
     this.list = [];
     const shadowMat = new THREE.MeshBasicMaterial({ map: softShadowTexture(), transparent: true, depthWrite: false });
     const shadowGeo = new THREE.PlaneGeometry(0.85, 0.85);
+    this.scene = scene;
     let seed = 1;
 
-    const person = (kind, house, x, z, route) => {
+    /** Someone of this kind (models.js) in a house's colours; `route` null for people who keep to one spot. */
+    const person = this.add = (kind, house, x, z, route = null) => {
       const s = seed++;
       const model = buildPerson({ kind, primary: house.color, dark: house.dark, skin: (s * 7) % 11 % 4 });
       model.root.scale.setScalar((kind === "goodwife" ? 0.93 : 0.98) + ((s * 5) % 7) * 0.008);

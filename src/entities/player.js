@@ -45,6 +45,7 @@ export class Player {
     this.map = map;
     this.pos = new THREE.Vector3(spawn.x, map.heightAt(spawn.x, spawn.z), spawn.z);
     this.facing = "up";
+    this.face = null; // an exact angle to turn to while talking, instead of `facing`
     this.anim = 0;
     this.moving = false;
     this.sprinting = false;
@@ -265,6 +266,25 @@ export class Player {
     this.facing = "down";
   }
 
+  /** Add to Kael's strength for good: { atk: 1 } and so on. */
+  strengthen(add) {
+    for (const [k, v] of Object.entries(add)) this[k] += v;
+  }
+
+  /** Take experience; returns the levels reached. */
+  gainXp(xp) {
+    const levels = [];
+    this.xp += xp;
+    while (this.xp >= this.xpNeeded) {
+      this.xp -= this.xpNeeded;
+      this.level++;
+      this.strengthen({ maxHp: 12, maxStamina: 8, atk: 2, def: 1, spd: 1 });
+      this.hp = this.maxHp; this.stamina = this.maxStamina;
+      levels.push(this.level);
+    }
+    return levels;
+  }
+
   /** Experience to the next level. */
   get xpNeeded() {
     return xpToNext(this.level);
@@ -291,7 +311,7 @@ export class Player {
     M.root.position.set(x, y, z);
 
     // turn smoothly toward the facing direction (the short way round)
-    const want = FACE[pose ? pose.face : this.facing] ?? 0;
+    const want = pose ? FACE[pose.face] ?? 0 : this.face ?? FACE[this.facing] ?? 0;
     let d = want - this.heading;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     this.heading += dt > 0 ? d * Math.min(1, dt * 14) : d;

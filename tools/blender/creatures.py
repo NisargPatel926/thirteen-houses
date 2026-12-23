@@ -1,4 +1,4 @@
-"""Sculpt, rig and export the people of the Proving and its wild beasts (public/models/creatures.glb), and paint
+"""Sculpt, rig and export the people of the Proving (townsfolk and House Mars's companions) and its wild beasts (public/models/creatures.glb), and paint
 their portraits for the interface (public/models/portraits/*.webp).
 
 Run:  python3 tools/blender/creatures.py             (models and portraits)
@@ -159,97 +159,61 @@ def cloth_noise(p, n, col, kind):
 
 
 def make_kael():
+    """The bridge-builder: an oiled canvas coat with a short cape, a coil of rope, and an adze."""
     F = Figure("kael", person_bones(cape=True))
-    rng = random.Random(3)
-    leather, dark = "#6a4630", "#2c2422"
-    person_base(F, "#4a3c36", "#56392a", "#5a4038", "#b07a58", SKIN[0], "#4a3a36", wrap=leather)
+    skin, shirt, canvas, canvas_d, hide = SKIN[0], "#d2c4a6", "#53656c", "#3d4c53", "#5c3e2a"
+    person_base(F, "#6a5842", "#4a3222", canvas, skin, skin, canvas, wrap=canvas_d)
     F.fuse("body", 0.0085, 3000, bump=0.0015, bump_scale=40, streak=cloth_noise)
-    # leather cuirass, laced down the front, a crimson sash, belts and a skirted hem
-    A = lambda *a: F.add("vest", *a)  # noqa
-    A(Ball((0, 0.0, 0.985), (0.163, 0.116, 0.145)), leather, "torso")
-    A(Limb((0, 0, HIP + 0.1), (0, 0, HIP + 0.2), 0.112, 0.12), leather, "torso")
-    for s in (-1, 1):
-        A(Limb((s * 0.085, -0.045, 1.09), (s * 0.09, 0.05, 1.1), 0.036, 0.036), "#5a3c2a", "torso")
-    F.fuse("vest", 0.0085, 1100, smooth=5, streak=cloth_noise)
-    for k in range(4):
-        F.box((0, -0.121 + 0.001 * k, 0.9 + k * 0.045), (0.06, 0.008, 0.01), "#1e1614", "torso", rot=(0, 24 if k % 2 else -24, 0), bevel=0.002)
+    # the coat: fitted over the shirt, open at the throat, its skirts split in front
+    A = lambda *a: F.add("coat", *a)  # noqa
+    A(Ball((0, 0.01, 0.985), (0.166, 0.112, 0.15)), canvas, "torso")
+    A(Limb((0, 0, HIP + 0.08), (0, 0, HIP + 0.2), 0.118, 0.12), canvas, "torso")
+    F.fuse("coat", 0.0085, 1000, smooth=5, streak=cloth_noise)
+    placket(F, shirt, 0.42)
 
-    def sash(u, v):
-        a = (u - 0.5) * 3.0
-        z = 0.86 + 0.24 * (0.5 + 0.5 * math.sin(a * 0.98)) + (v - 0.5) * 0.075
-        r = 0.171 - 0.03 * abs(z - 0.99)
-        return V(math.sin(a) * r * 1.0, -math.cos(a) * r * 0.76, z)
-    F.sheet(sash, 18, 3, ("house", 0.95), ("dark", 0.8), lambda u, v: {"torso": 1.0}, thick=0.01)
-    belt(F, "#2e1e16", r=0.127)
-    skirt(F, HIP + 0.075, HIP - 0.17, 0.125, 0.172, "#3e2a20", folds=11)
-    for s in (-1, 1):  # pouches, bracers' straps
-        F.box((s * 0.125, -0.05, HIP + 0.045), (0.05, 0.035, 0.06), "#5a3c28", "body", rot=(0, 0, s * 40), bevel=0.01)
-    for s, n in ((1, "L"), (-1, "R")):
-        for k in range(3):
-            F.ring((s * (0.2075 + k * 0.0027), -0.005 - k * 0.012, 0.79 - k * 0.045), [(0.041, -0.006), (0.045, 0), (0.041, 0.006)], "#241812", "fore" + n, 10)
-        F.ring((s * 0.092, 0.0, 0.3), [(0.062, -0.008), (0.067, 0), (0.062, 0.008)], "#241812", "shin" + n, 12)
-    face(F, SKIN[0], hair="#2a1a12", eye="#6a4a1a")
-    F.fuse("head", 0.0052, 1900, smooth=3, blend=0.01, colour_blend=0.0025)
-    cloak(F, "#5a2433", ("house", 0.7), length=0.98, folds=6, seed=0.7)
-    # the wolf pelt: a hood drawn up over the head, the muzzle above the brow, ears, fur across the shoulders
-    fur, pale, deep = "#8d857e", "#c2b8aa", "#4e4844"
-    P = lambda *a: F.add("pelt", *a)  # noqa
-    z = HEAD
-    for k in range(11):  # arcs of the hood behind the face opening
-        a = math.radians(-105 + k * 21)
-        P(Limb((math.sin(a) * 0.088, 0.0, z + 0.02 + math.cos(a) * 0.092), (math.sin(a) * 0.075, 0.075, z + 0.02 + math.cos(a) * 0.066), 0.026, 0.03), fur, "head")
-    P(Ball((0, 0.075, z + 0.02), (0.085, 0.05, 0.095)), fur, "head")
-    P(Limb((0, 0.08, z - 0.02), (0, 0.1, SHO + 0.05), 0.06, 0.075), fur, "head")
-    P(Ball((0, 0.0, z + 0.108), (0.07, 0.085, 0.036)), fur, "head")
-    P(Limb((0, -0.045, z + 0.118), (0, -0.142, z + 0.1), 0.042, 0.023), pale, "head")  # muzzle
-    P(Ball((0, -0.052, z + 0.137), (0.055, 0.042, 0.024)), fur, "head")
-    P(Ball((0, -0.166, z + 0.106), (0.014, 0.011, 0.011)), "#16110f", "head")
-    F.fuse("pelt", 0.0065, 1700, smooth=3, blend=0.012, bump=0.004, bump_scale=60, streak=cloth_noise)
-    for s in (-1, 1):
-        F.cone((s * 0.056, 0.02, z + 0.12), (s * 0.082, 0.032, z + 0.215), 0.034, deep, "head", sides=6, flat=0.55)
-        F.cone((s * 0.057, 0.008, z + 0.125), (s * 0.08, 0.022, z + 0.195), 0.021, "#8a7468", "head", sides=5, flat=0.4)
-        F.ball((s * 0.036, -0.078, z + 0.139), (0.008, 0.007, 0.006), "#c8922c", "head", 1)
-        F.cone((s * 0.014, -0.146, z + 0.093), (s * 0.015, -0.149, z + 0.07), 0.005, "#efe6d2", "head", sides=4)
-    # the mantle: rows of locks over the shoulders
-    pts = []
-    for ring_, (r, zz) in enumerate(((0.13, 1.17), (0.16, 1.145), (0.19, 1.115), (0.21, 1.08))):
-        n = 34 + ring_ * 8
-        for k in range(n):
-            a = k / n * math.tau + ring_ * 0.4
-            if abs(math.atan2(math.sin(a - math.pi), math.cos(a - math.pi))) < 0.5 and ring_ > 1:
-                continue  # open at the throat
-            x, y = math.sin(a), math.cos(a)
-            drop = 0.05 * abs(x) ** 2
-            pts.append((V(x * r * 1.12, y * r * 0.72 + 0.015, zz - drop), V(x * 0.7, y * 0.7, -1), V(x, y, 0.9)))
-    F.tufts(rng, pts, lambda p: rng.choice([fur, pale, "#756d66", "#a59b8f", deep]), "torso", 0.105, 0.024)
-    G = lambda *a: F.add("mantle", *a)  # noqa
-    G(Limb((-0.13, 0.02, 1.12), (0.13, 0.02, 1.12), 0.07, 0.07), "#5a5450", "torso")
-    G(Ball((0, 0.05, 1.13), (0.17, 0.085, 0.055)), "#5a5450", "torso")
-    F.fuse("mantle", 0.012, 500, bump=0.006, bump_scale=45)
-    # the sickle: a wrapped haft and a long hooked blade, gripped in the right hand
-    hx, hy, hz = -0.215, -0.045, 0.62
-    F.cone((hx, hy + 0.1, hz - 0.012), (hx, hy - 0.16, hz + 0.02), 0.0125, "#4a2e1c", "foreR", sides=8, r1=0.0125)
-    F.ring((hx, hy - 0.165, hz + 0.02), [(0.016, -0.012), (0.02, 0), (0.016, 0.012)], "#a87c34", "foreR", 10, rot=(90, 0, 0))
-    vs, fs = [], []
-    N = 16
-    for i in range(N + 1):
-        t = i / N
-        a = -0.45 + t * 3.35
-        r = 0.175 - 0.015 * t
-        cy, cz = hy - 0.17 - 0.03, hz + 0.175
-        w = 0.034 * math.sin(math.pi * min(1, 0.22 + t * 0.78)) + 0.002
-        for rr, xx in ((r, 0.0), (r - w * 0.35, 0.0055), (r - w, 0.0), (r - w * 0.35, -0.0055)):
-            vs.append(V(hx + xx, cy + math.sin(a) * -rr * 0.95, cz - math.cos(a) * rr))
-    for i in range(N):
-        for k in range(4):
-            j = (k + 1) % 4
-            fs.append((i * 4 + k, i * 4 + j, i * 4 + 4 + j, i * 4 + 4 + k))
-    F.piece(vs, fs, lambda p: "#b8bec8" if noise.noise(p * 30) < 0.25 else "#dfe4ea", "foreR")
-    # a short sword sheathed at the left hip
-    F.cone((0.14, -0.01, HIP + 0.06), (0.2, 0.12, HIP - 0.3), 0.024, "#2a1c16", "body", sides=6, flat=0.45, r1=0.014)
-    F.cone((0.135, -0.022, HIP + 0.085), (0.118, -0.06, HIP + 0.17), 0.013, "#5a3a24", "body", sides=6, r1=0.012)
-    F.box((0.1365, -0.018, HIP + 0.078), (0.075, 0.018, 0.016), "#a87c34", "body", rot=(-20, 10, 0), bevel=0.004)
-    F.ball((0.116, -0.065, HIP + 0.178), 0.017, "#a87c34", "body", 1)
+    def tails(u, v):
+        a = math.radians(26) + u * math.radians(308)
+        r = 0.127 + 0.075 * v ** 0.7 + math.sin(u * 7 * math.tau) * 0.01 * v
+        return V(math.sin(a) * r, -math.cos(a) * r * 0.82, HIP + 0.085 - 0.36 * v)
+    F.sheet(tails, 34, 8, canvas, canvas_d, lambda u, v: {"body": 1 - 0.75 * v, "legL": 0.75 * v * (0.5 + 0.5 * math.sin(math.radians(26) + u * 5.4)), "legR": 0.75 * v * (0.5 - 0.5 * math.sin(math.radians(26) + u * 5.4))}, thick=0.01)
+    belt(F, "#33221a", r=0.131, buckle="#b8904a")
+    for x, c in ((-0.11, hide), (0.115, "#6a4a32")):
+        F.box((x, -0.1, HIP + 0.035), (0.06, 0.04, 0.075), c, "body", rot=(0, 0, x * 320), bevel=0.012)
+    F.cone((0.12, -0.12, HIP + 0.05), (0.13, -0.13, HIP + 0.15), 0.007, "#d8b878", "body", sides=6, r1=0.007)
+    for s, n in ((1, "L"), (-1, "R")):  # cuffs and the straps on the boots
+        F.ring((s * 0.2125, -0.022, 0.7), [(0.038, -0.016), (0.046, 0), (0.038, 0.016)], hide, "fore" + n, 12)
+        F.ring((s * 0.092, 0.0, 0.3), [(0.062, -0.01), (0.068, 0), (0.062, 0.01)], "#2e1e16", "shin" + n, 12)
+    # the rope: three turns from the left shoulder to the right hip
+    for k in range(3):
+        N, r = 30, 0.0125
+        pts = []
+        for i in range(N):
+            a = i / N * math.tau
+            pts.append(V(math.sin(a) * (0.182 + 0.004 * k), -math.cos(a) * (0.137 + 0.004 * k), 0.955 + 0.155 * math.sin(a) + (k - 1) * 0.024))
+        for i in range(N):
+            F.cone(pts[i], pts[(i + 1) % N], r, "#c9a669" if (i + k) % 2 else "#a98548", "torso", sides=6, r1=r)
+    face(F, skin, hair="#4a2c1a", eye="#4a5a3a")
+    rng = random.Random(5)
+    for k in range(26):  # loose curls
+        a, e = rng.uniform(-2.5, 2.5), rng.uniform(0.15, 1.25)
+        p = V(math.sin(a) * math.cos(e) * 0.082, math.cos(a) * math.cos(e) * 0.088 + 0.022, HEAD + 0.036 + math.sin(e) * 0.078)
+        F.add("head", Ball(p, (0.024, 0.024, 0.02)), "#4a2c1a" if k % 3 else "#5c3a22", "head")
+    for k in range(4):
+        F.add("head", Ball((-0.045 + k * 0.03, -0.062, HEAD + 0.083 + 0.006 * (k % 2)), (0.022, 0.018, 0.018)), "#4a2c1a", "head")
+    F.fuse("head", 0.0052, 2200, smooth=2, blend=0.008, colour_blend=0.0025)
+    # a scarf in the house's colour, and the coat's cape
+    F.ring((0, 0.008, SHO + 0.04), [(0.07, -0.03), (0.1, -0.012), (0.098, 0.012), (0.068, 0.034)], ("house", 1.1), "torso", 20)
+    F.cone((0.035, -0.09, SHO + 0.03), (0.06, -0.135, SHO - 0.12), 0.026, ("house", 1.0), "torso", sides=6, flat=0.4, r1=0.034)
+    cloak(F, canvas, ("house", 0.75), length=0.62, width=0.84, folds=6, seed=0.7)
+    # the adze: a long ash haft, an iron head set across it, held low in the right hand
+    hx, hy = -0.215, -0.05
+    top, foot = V(hx, hy - 0.4, 0.98), V(hx, hy + 0.12, 0.5)
+    F.cone(foot, top, 0.0135, "#9a7446", "foreR", sides=8, r1=0.0125)
+    d = (top - foot).normalized()
+    ahead = V(0, d.z, -d.y) * -1
+    F.box(top - d * 0.02, (0.036, 0.075, 0.06), "#6c727a", "foreR", rot=(47, 0, 0), bevel=0.008)
+    F.cone(top - d * 0.02 + ahead * 0.02, top - d * 0.07 + ahead * 0.125, 0.024, "#c9d0d8", "foreR", sides=4, r1=0.036, flat=0.34)
+    F.cone(top - d * 0.02 - ahead * 0.02, top - d * 0.02 - ahead * 0.08, 0.02, "#6c727a", "foreR", sides=6, r1=0.016)
     return F
 
 
@@ -392,6 +356,200 @@ def make_noble():
             F.cone(p, p + V(s * math.sin(a + 0.9) * 0.04, -math.cos(a + 0.9) * 0.04, 0.022), 0.011, "#e2b84c", "head", sides=4, flat=0.4)
     cloak(F, ("house", 0.6), ivory, length=1.0, width=0.86, folds=6, seed=1.2)
     F.ring((0, 0.02, SHO + 0.035), [(0.09, -0.03), (0.125, -0.012), (0.1, 0.03), (0.075, 0.035)], ivory, "torso", 20, squash=0.85)
+    return F
+
+
+# ---- House Mars: the five companions ---------------------------------------------------------------------
+
+def strap(F, colour, side=1, w=0.05, r=0.176):
+    """A band from one shoulder down to the other hip."""
+    def fn(u, v):
+        a = (u - 0.5) * math.tau
+        z = 0.96 + side * 0.15 * math.sin(a) + (v - 0.5) * w
+        return V(math.sin(a) * r, -math.cos(a) * (r * 0.76), z)
+    F.sheet(fn, 28, 2, colour, colour, lambda u, v: {"torso": 1.0}, thick=0.01)
+
+
+def bib(F, colour, z1, r0, r1, w=1.7, top=1.06, waist=HIP + 0.1, hem=0.15):
+    """An apron: over the chest, tied at the waist, down over the skirt (which goes r0 to r1 by height z1)."""
+    def fn(u, v):
+        z = top - (top - z1) * v
+        a = (u - 0.5) * (w * (0.62 if z > waist else 1.0))
+        r = 0.155 if z > waist else skirt_r(z, waist, hem, r0, r1) + 0.006
+        k = 0.8 if z > waist else 0.86
+        return V(math.sin(a) * r, -math.cos(a) * r * k, z)
+    F.sheet(fn, 12, 12, colour, colour, lambda u, v: {"torso": max(0, 1 - v * 2.4), "body": min(1, v * 2.4) * 0.6 + 1e-4, "legL": 0.4 * min(1, v * 2.4) * u, "legR": 0.4 * min(1, v * 2.4) * (1 - u)}, thick=0.01)
+
+
+def finish_head(F):
+    F.fuse("head", 0.0052, 1900, smooth=3, blend=0.01, colour_blend=0.0025)
+
+
+def make_tullia():
+    """The siege engineer: sleeves rolled, a scorched leather apron, a mason's hammer."""
+    F = Figure("tullia", person_bones())
+    skin, linen, hide = "#a4704c", "#c9bca2", "#5e4230"
+    person_base(F, "#4c4238", "#3c2a20", linen, skin, skin, linen, girth=1.0, wrap=skin)
+    F.fuse("body", 0.0085, 2800, bump=0.0015, streak=cloth_noise)
+    skirt(F, HIP + 0.09, HIP - 0.12, 0.118, 0.155, ("house", 0.75), folds=7)
+    bib(F, hide, HIP - 0.26, 0.118, 0.175, hem=HIP - 0.3)
+    belt(F, "#2e1e16", r=0.134)
+    strap(F, "#3a281c", 1, 0.03, 0.172)
+    for x, c in ((-0.1, "#5a3c28"), (0.1, "#6a4a30")):
+        F.box((x, -0.105, HIP + 0.04), (0.055, 0.035, 0.07), c, "body", rot=(0, 0, x * 300), bevel=0.01)
+    F.cone((0.115, -0.13, HIP + 0.05), (0.115, -0.135, HIP + 0.16), 0.007, "#c8a060", "body", sides=6, r1=0.007)  # a rule in the pouch
+    face(F, skin, hair="#241a18", eye="#2a1a10")
+    F.add("head", Ball((0, 0.1, HEAD + 0.07), (0.045, 0.04, 0.045)), "#241a18", "head")  # hair tied up behind
+    finish_head(F)
+    F.ring((0, 0.012, HEAD + 0.055), [(0.086, -0.014), (0.092, 0), (0.086, 0.016)], ("house", 1.0), "head", 20, rot=(-10, 0, 0), squash=1.1)
+    hx, hy = -0.215, -0.045
+    F.cone((hx, hy, 0.76), (hx, hy - 0.02, 0.24), 0.013, "#7a5634", "foreR", sides=8, r1=0.014)
+    F.box((hx, hy - 0.02, 0.23), (0.075, 0.17, 0.08), "#8d9198", "foreR", bevel=0.012)
+    F.box((hx, hy + 0.075, 0.23), (0.082, 0.02, 0.087), "#5e6268", "foreR", bevel=0.006)
+    return F
+
+
+def make_oswin():
+    """The cook: round, floury, a ladle in hand and the food ledger on a cord."""
+    F = Figure("oswin", person_bones())
+    skin, linen = "#e0ac8a", "#dccfb4"
+    person_base(F, "#5e5040", "#4a3424", linen, skin, skin, ("house", 0.75), girth=1.2, wrap=skin)
+    F.add("body", Ball((0, -0.03, 0.9), (0.165, 0.14, 0.14)), ("house", 0.75), "torso")
+    F.fuse("body", 0.009, 2800, bump=0.0015, streak=cloth_noise)
+    skirt(F, HIP + 0.08, HIP - 0.17, 0.158, 0.205, ("house", 0.7), folds=8)
+
+    def apron(u, v):
+        z = 1.05 - 0.62 * v
+        k = max(0.0, min(1.0, (v - 0.28) / 0.22))
+        k = k * k * (3 - 2 * k)  # the bib widens into the skirt
+        a = (u - 0.5) * (1.05 + 0.85 * k)
+        chest = 0.16 + 0.036 * math.sin(math.pi * min(1, v * 1.4))
+        r = chest * (1 - k) + (skirt_r(z, HIP + 0.08, HIP - 0.17, 0.158, 0.205) + 0.012) * k
+        return V(math.sin(a) * r, -math.cos(a) * r * (0.98 - 0.12 * k) - 0.004 - 0.012 * k, z)
+    F.sheet(apron, 14, 14, "#efe7d6", "#cfc4ae", lambda u, v: {"torso": max(0, 1 - v * 1.8), "body": min(1, v * 1.8) + 1e-4}, thick=0.01)
+    face(F, skin, beard="#b5622f", eye="#3a5a6a")
+    F.add("head", Ball((0, 0.05, HEAD - 0.005), (0.074, 0.055, 0.07)), "#a8562a", "head")
+    for s in (-1, 1):
+        F.add("head", Ball((s * 0.045, -0.04, HEAD - 0.045), (0.032, 0.035, 0.032)), skin, "head")
+    finish_head(F)
+    F.ring((0, 0.016, HEAD + 0.05), [(0.092, -0.01), (0.098, 0.02), (0.085, 0.07), (0.05, 0.1), (0, 0.11)], "#efe7d6", "head", 20, rot=(-8, 0, 0), squash=1.06)
+    F.ring((0, 0.008, SHO + 0.035), [(0.075, -0.02), (0.092, 0), (0.07, 0.024)], ("house", 1.05), "torso", 16)
+    hx, hy = -0.215, -0.05
+    F.cone((hx, hy, 0.54), (hx, hy - 0.05, 1.0), 0.0095, "#8a6a44", "foreR", sides=7, r1=0.009)
+    F.ring((hx, hy - 0.085, 1.02), [(0.0, -0.035), (0.03, -0.026), (0.045, 0.0), (0.047, 0.006), (0.04, 0.0), (0.0, -0.022)], "#a9adb3", "foreR", 14)
+    F.box((0.17, -0.06, HIP - 0.02), (0.1, 0.035, 0.13), "#6a3a24", "body", rot=(0, 0, 50), bevel=0.006)
+    F.box((0.176, -0.064, HIP - 0.02), (0.092, 0.03, 0.116), "#e8dcc0", "body", rot=(0, 0, 50), bevel=0.003)
+    return F
+
+
+def make_decimus():
+    """The duellist: a blackened cuirass edged in brass, a half cloak off one shoulder, a long sword."""
+    F = Figure("decimus", person_bones(cape=True))
+    skin, plate, brass = "#c48a64", "#4a4c54", "#c09a48"
+    person_base(F, "#2c2628", "#2a1e1a", ("dark", 1.4), "#3a2a22", skin, ("dark", 1.2), wrap="#33343a")
+    F.fuse("body", 0.0085, 2800, bump=0.001, streak=cloth_noise)
+    A = lambda *a: F.add("plate", *a)  # noqa
+    A(Ball((0, -0.002, 0.99), (0.166, 0.122, 0.146)), plate, "torso")
+    A(Limb((0, 0, HIP + 0.12), (0, 0, HIP + 0.19), 0.113, 0.123), plate, "torso")
+    for s in (-1, 1):
+        A(Ball((s * 0.06, -0.085, 1.035), (0.06, 0.034, 0.05)), "#565962", "torso")
+    F.fuse("plate", 0.008, 1100, smooth=4)
+    F.ring((0, -0.004, HIP + 0.1), [(0.12, -0.012), (0.134, 0.0), (0.12, 0.014)], brass, "torso", 20, squash=0.84)
+    F.ring((0, 0.008, SHO + 0.03), [(0.07, -0.016), (0.09, 0), (0.066, 0.02)], brass, "torso", 18)
+    for k in range(3):
+        F.ring((-(0.166 + k * 0.013), 0.01, SHO - 0.004 - k * 0.03), [(0.0, 0.05 - k * 0.01), (0.05, 0.036), (0.076, 0.0), (0.074, -0.012)], plate if k % 2 == 0 else brass, "armR", 12, rot=(0, -24, 0))
+    skirt(F, HIP + 0.09, HIP - 0.17, 0.118, 0.165, ("house", 0.85), folds=10)
+    for s, n in ((1, "L"), (-1, "R")):
+        F.ring((s * 0.09, -0.004, 0.24), [(0.05, -0.12), (0.054, -0.06), (0.063, 0.06), (0.06, 0.1)], plate, "shin" + n, 12)
+    face(F, skin, hair="#120e10", eye="#1c2420")
+    F.add("head", Limb((0, 0.09, HEAD + 0.0), (0, 0.11, HEAD - 0.1), 0.028, 0.012), "#120e10", "head")
+    finish_head(F)
+
+    def half(u, v):
+        a = math.radians(-14 + u * 128)
+        r = 0.12 + 0.09 * min(1, v * 5) ** 0.6 + 0.1 * v + math.sin(u * 4 * math.tau) * 0.02 * v ** 0.7
+        return V(math.sin(a) * r * 1.12, math.cos(a) * r + 0.018, SHO + 0.045 - 0.72 * v - 0.055 * min(1, v * 6) * math.sin(a) ** 2)
+
+    def weight(u, v):
+        k = max(0.0, 1 - v * 6)
+        return {"torso": k + 1e-4, "cape1": (1 - k) * max(0.05, 1 - v), "cape2": (1 - k) * v}
+    F.sheet(half, 24, 14, ("house", 0.95), ("dark", 0.9), weight)
+    F.ball((0.1, -0.075, SHO + 0.012), (0.024, 0.014, 0.024), brass, "torso", 2)
+    hx, hy, hz = -0.215, -0.05, 0.62
+    d = V(0, -0.52, -0.62).normalized()
+    g = V(hx, hy, hz)
+    F.cone(g - d * 0.09, g + d * 0.05, 0.012, "#2a1a16", "foreR", sides=8, r1=0.012)
+    F.ball(g - d * 0.1, 0.019, brass, "foreR", 1)
+    F.box(g + d * 0.055, (0.15, 0.022, 0.022), brass, "foreR", rot=(-40, 0, 0), bevel=0.005)
+    F.cone(g + d * 0.06, g + d * 0.6, 0.024, "#d9dee4", "foreR", sides=4, flat=0.3, r1=0.012)
+    F.cone(g + d * 0.6, g + d * 0.67, 0.012, "#d9dee4", "foreR", sides=4, flat=0.3)
+    return F
+
+
+def make_ione():
+    """The medic: a long undyed coat, a house sash, a satchel of bandages and bottles."""
+    F = Figure("ione", person_bones())
+    skin, wool, pale = "#74492f", "#b9ab93", "#e8dfcc"
+    person_base(F, "#4a4038", "#3a2a20", wool, skin, skin, wool, girth=0.95, wrap=pale)
+    F.fuse("body", 0.0085, 2700, bump=0.0015, streak=cloth_noise)
+    skirt(F, HIP + 0.1, 0.24, 0.108, 0.205, wool, folds=9, seed=0.6, squash=0.92)
+    belt(F, ("house", 1.0), r=0.118, buckle=("house", 0.7))
+
+    def tail(u, v):
+        z = HIP + 0.09 - 0.3 * v
+        a = 0.55 + (u - 0.5) * 0.36
+        r = skirt_r(z, HIP + 0.1, 0.24, 0.108, 0.205) + 0.008
+        return V(math.sin(a) * r, -math.cos(a) * r * 0.92, z)
+    F.sheet(tail, 4, 6, ("house", 1.0), ("house", 0.8), lambda u, v: {"body": 1 - 0.5 * v, "legL": 0.5 * v}, thick=0.008)
+    strap(F, "#4e3524", -1, 0.032, 0.166)
+    F.box((-0.19, 0.0, HIP + 0.02), (0.07, 0.15, 0.14), "#6a4830", "body", bevel=0.016)
+    F.box((-0.198, 0.0, HIP + 0.055), (0.07, 0.16, 0.07), "#7a5638", "body", bevel=0.012)
+    for k, c in enumerate(("#6a9a8a", "#c88a3a", "#8a4a5a")):
+        F.cone((-0.185, -0.045 + k * 0.045, HIP + 0.08), (-0.185, -0.045 + k * 0.045, HIP + 0.135), 0.014, c, "body", sides=8, r1=0.009)
+    face(F, skin, hair="#8f8a86", eye="#1a120c")
+    F.add("head", Ball((0, 0.09, HEAD + 0.045), (0.05, 0.045, 0.05)), "#a39d98", "head")
+    finish_head(F)
+    F.ring((0, 0.008, SHO + 0.032), [(0.07, -0.02), (0.088, 0), (0.066, 0.024)], pale, "torso", 16)
+    # a roll of bandage in the left hand
+    F.cone((0.19, -0.075, 0.63), (0.245, -0.075, 0.63), 0.028, pale, "foreL", sides=12, r1=0.028)
+    return F
+
+
+def make_sabra():
+    """The night scout: hooded and patched in greys, a bow across the back, a map case at the hip."""
+    F = Figure("sabra", person_bones(cape=True))
+    skin, grey, dark = "#b07a58", "#59605c", "#363c3c"
+    person_base(F, "#34322f", "#2e2520", grey, "#3a2e28", skin, dark, girth=0.93, wrap="#3e3028")
+    F.fuse("body", 0.0085, 2700, bump=0.0015, streak=cloth_noise)
+    skirt(F, HIP + 0.08, HIP - 0.13, 0.112, 0.15, dark, folds=7)
+    belt(F, "#2a1e18", r=0.12, buckle="#8a8e90")
+    strap(F, "#3a2a20", 1, 0.03, 0.164)
+    F.cone((0.135, 0.07, HIP + 0.1), (0.16, -0.07, HIP - 0.04), 0.024, "#6a5036", "body", sides=10, r1=0.024)
+    face(F, skin, hair="#3a2a22", eye="#3a4a3a")
+    finish_head(F)
+    cloak(F, "#4a524e", ("house", 0.6), length=0.86, width=0.9, folds=6, seed=2.4)
+    P = lambda *a: F.add("hood", *a)  # noqa
+    z = HEAD
+    for k in range(11):
+        a = math.radians(-112 + k * 22.4)
+        P(Limb((math.sin(a) * 0.09, -0.022, z + 0.02 + math.cos(a) * 0.1), (math.sin(a) * 0.076, 0.08, z + 0.02 + math.cos(a) * 0.07), 0.02, 0.026), "#4a524e", "head")
+    P(Ball((0, 0.08, z + 0.02), (0.082, 0.05, 0.092)), "#4a524e", "head")
+    P(Limb((0, 0.09, z - 0.02), (0, 0.095, SHO + 0.05), 0.058, 0.075), "#4a524e", "head")
+    P(Limb((0, 0.09, z + 0.07), (0, 0.15, z + 0.02), 0.045, 0.018), "#4a524e", "head")
+    for s in (-1, 1):
+        P(Limb((s * 0.05, 0.02, SHO + 0.045), (s * 0.13, 0.03, SHO + 0.02), 0.042, 0.05), "#4a524e", "torso")
+    F.fuse("hood", 0.0065, 1700, smooth=4, blend=0.012, bump=0.0015, bump_scale=40, streak=cloth_noise)
+    F.ball((0, -0.075, SHO + 0.05), (0.02, 0.012, 0.02), ("house", 1.2), "torso", 2)
+    # the bow, slung across the back
+    N, pts = 12, []
+    for k in range(N + 1):
+        t = k / N * 2 - 1
+        b = 0.12 * (1 - t * t)
+        x, zz = t * 0.3 + b * 0.75, 0.95 + t * 0.46 - b * 0.5
+        pts.append(V(x, 0.265, zz))
+    for k in range(N):
+        F.cone(pts[k], pts[k + 1], 0.012, "#7a5230", "torso", sides=6, r1=0.012)
+    F.cone(pts[0], pts[-1], 0.003, "#d8d0c0", "torso", sides=4, r1=0.003)
     return F
 
 
@@ -766,9 +924,12 @@ def make_scorpion():
 MAKERS = {
     "kael": make_kael, "guard": make_guard, "villager": lambda: make_villager("villager", False), "goodwife": lambda: make_villager("goodwife", True),
     "farmer": make_farmer, "noble": make_noble,
+    "tullia": make_tullia, "oswin": make_oswin, "decimus": make_decimus, "ione": make_ione, "sabra": make_sabra,
     "wolf": make_wolf, "boar": make_boar, "lynx": make_lynx, "bear": make_bear, "ram": make_ram, "scorpion": make_scorpion,
 }
-PEOPLE = ("kael", "guard", "villager", "goodwife", "farmer", "noble")
+COMPANIONS = ("tullia", "oswin", "decimus", "ione", "sabra")
+PEOPLE = ("kael", "guard", "villager", "goodwife", "farmer", "noble", *COMPANIONS)
+DOORKEEPER = ("#6f6a62", "#3a3632")  # the same greys as in src/story/opening.js
 EYES = {"ashhog": "#ff8a30", "frostwolf": "#8ad8ff"}
 
 
@@ -812,6 +973,8 @@ UP3 = Vector((0, 0, 1))
 def figure_look(F, kind):
     if kind in RAMPS:
         F.show(RAMPS[kind][1], eye=EYES.get(kind, "#e0a62e"))
+    elif kind == "doorkeeper":
+        F.show(house=DOORKEEPER[0], dark=DOORKEEPER[1])
     else:
         F.show()
 
@@ -861,7 +1024,8 @@ def main():
     os.makedirs(pdir, exist_ok=True)
     for F in figs.values():
         F.ob.data.materials.append(mat)
-    shots = [("kael", "kael", (0, -0.03, 1.3), (-0.55, -1, 0.12), 0.56)]
+    at, d = (0, -0.03, 1.3), (-0.55, -1, 0.12)
+    shots = [(n, n, at, d, 0.56) for n in ("kael", *COMPANIONS)] + [("doorkeeper", "noble", at, d, 0.56)]
     heads = {"wolf": (0.5, 0.72, 0.62), "boar": (0.5, 0.52, 0.72), "lynx": (0.38, 0.7, 0.5), "bear": (0.64, 0.84, 0.86), "ram": (0.4, 0.77, 0.6), "scorpion": (0.1, 0.4, 1.35)}
     for kind, (shape, _) in RAMPS.items():
         hx, hz, sc = heads[shape]

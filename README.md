@@ -11,7 +11,7 @@ Martian canyon valley. You play Kael of House Mars.
 Then open http://localhost:5173.
 
 **Controls:** arrow keys to walk, Space to sprint (uses stamina), Z to jump (up ledges too tall to
-step onto), M for the map of the valley, H for the controls, N to mute or unmute sound, Esc for the menu.
+step onto), E to talk to whoever is close by, J for the journal, M for the map of the valley, H for the controls, N to mute or unmute sound, Esc for the menu.
 Walking through tall grass can start a fight with wild beasts. In battle: arrows to choose,
 Space or Enter to confirm, Esc to go back.
 
@@ -21,7 +21,7 @@ a new place and on leaving the page; the menu saves at once. Clearing the browse
 **Testing helpers** (URL parameters and the browser console):
 
 - `?x=72&z=60` spawns you at a tile; `?visit=apollo` spawns you at a house's gate. Both skip the title and save nothing.
-- `npm test` checks the saved-game code.
+- `npm test` checks the saved games and the story: every scene is complete and every stage can be reached.
 - `?peace` turns off wild encounters; `?zoom=2` renders twice the area (for looking over castles).
 - `__game.teleport(x, z)`, `__game.visit("pluto")`, `__game.fight("wolf", "bear")`.
 
@@ -58,6 +58,9 @@ a new place and on leaving the page; the menu saves at once. Clearing the browse
 - **Interface** (`src/ui/`): HTML over the canvas. Portrait and bars, the name of the place, a round map
   turned with the camera, a map panel and a controls panel (`hud.js`); a fight's plates and commands
   (`battleUi.js`); the title card and the Esc menu (`menu.js`); the houses' crests as vector shapes (`sigils.js`).
+- **Story** (`src/story/opening.js` is the writing, as data; `src/game/story.js` the rules; `src/game/campaign.js`
+  puts it in the world; `src/ui/talk.js` the conversations). The opening: thirteen doors (`src/world/doors.js`),
+  House Mars, and the first hunt. The whole campaign is planned in `docs/GAME_PLAN.md`.
 - **Saved games** (`src/game/save.js`): versioned objects in the browser's storage. A save that can't be read is
   shown as damaged, never dropped.
 - **Sound** (`src/audio/sound.js`): all music and effects are synthesised with Web Audio, no audio

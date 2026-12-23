@@ -34,7 +34,7 @@ export const PLAYER = {
   staminaDelay: 0.6,
   // battle
   level: 1,
-  atk: 12, // includes the sickle
+  atk: 12, // includes the adze
   def: 4,
   spd: 8,
   encounterEvery: [7, 18], // tiles walked through tall grass between wild encounters (random in this range)
