@@ -10,7 +10,7 @@ export const WEATHERS = {
   cloudy: { cloud: 0.68, rain: 0, snowfall: 0, fog: 0.08, wind: 1.3, dark: 0.1, storm: 0 },
   rain: { cloud: 0.92, rain: 0.7, snowfall: 0, fog: 0.22, wind: 1.6, dark: 0.35, storm: 0 },
   storm: { cloud: 1, rain: 1, snowfall: 0, fog: 0.25, wind: 2.7, dark: 0.6, storm: 1 },
-  snow: { cloud: 0.85, rain: 0, snowfall: 1, fog: 0.35, wind: 0.9, dark: 0.08, storm: 0 },
+  snow: { cloud: 0.85, rain: 0, snowfall: 1, fog: 0.35, wind: 0.9, dark: -0.1, storm: 0 },
   fog: { cloud: 0.5, rain: 0, snowfall: 0, fog: 1, wind: 0.4, dark: 0, storm: 0 },
 };
 const NEXT = { clear: ["cloudy", "cloudy", "clear", "fog"], cloudy: ["clear", "rain", "rain", "storm", "snow"], rain: ["cloudy", "storm", "clear"], storm: ["rain", "cloudy"], snow: ["cloudy", "clear"], fog: ["clear", "clear", "cloudy"] };
@@ -23,7 +23,7 @@ export class Weather {
     this.calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.onThunder = () => {}; this.onChange = () => {};
     const n = small ? 1600 : 3600;
-    this.u = { time: ENV.time, box: { value: 40 }, eye: { value: new THREE.Vector3() }, amount: { value: 0 }, flake: { value: 0 }, blow: { value: 0 }, tint: { value: new THREE.Color() } };
+    this.u = { time: ENV.time, box: { value: 40 }, eye: { value: new THREE.Vector3() }, amount: { value: 0 }, flake: { value: 0 }, blow: { value: 0 }, high: { value: 1 }, tint: { value: new THREE.Color() } };
     const g = new THREE.InstancedBufferGeometry(), seed = new Float32Array(n * 4);
     for (let k = 0; k < n * 4; k++) seed[k] = Math.random();
     g.setAttribute("position", new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
@@ -31,9 +31,10 @@ export class Weather {
     g.setAttribute("aSeed", new THREE.InstancedBufferAttribute(seed, 4));
     g.instanceCount = n;
     this.drops = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
       transparent: true, depthWrite: false, uniforms: this.u,
       vertexShader: /* glsl */ `
-        attribute vec4 aSeed; uniform float time, box, amount, flake, blow; uniform vec3 eye; varying vec2 vQ; varying float vA;
+        attribute vec4 aSeed; uniform float time, box, amount, flake, blow, high; uniform vec3 eye; varying vec2 vQ; varying float vA;
         void main() {
           // a box of drops that travels with the eye: each falls through it and comes in again at the top
           vec3 v = mix(vec3(blow * 0.35, -1.6 - aSeed.w * 0.4, 0.1), vec3(blow * 0.12, -0.13 - aSeed.w * 0.07, 0.03), flake) * box;
@@ -43,9 +44,9 @@ export class Weather {
           vec4 mv = viewMatrix * vec4(p, 1.0);
           vec3 dir = normalize(mat3(viewMatrix) * v), side = normalize(cross(dir, normalize(mv.xyz)));
           vec2 q = position.xy;
-          vec3 rain = side * q.x * 0.0017 * box + dir * q.y * (0.018 + 0.02 * aSeed.x) * box, snow = vec3(q * (0.0022 + 0.0026 * aSeed.x) * box, 0.0);
+          vec3 rain = side * q.x * 0.00062 * box + dir * q.y * (0.013 + 0.014 * aSeed.x) * box, snow = vec3(q * (0.0022 + 0.0026 * aSeed.x) * box, 0.0);
           mv.xyz += mix(rain, snow, flake);
-          vA = step(aSeed.w, amount) * smoothstep(0.06, 0.16, -mv.z / box);
+          vA = step(aSeed.w, amount) * smoothstep(0.1, 0.3, -mv.z / box) * high;
           vQ = q; gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: "varying vec2 vQ; varying float vA; uniform float flake; uniform vec3 tint; void main() { float a = mix((1.0 - abs(vQ.x)) * (1.0 - vQ.y * vQ.y) * 0.5, smoothstep(1.0, 0.3, length(vQ)) * 0.9, flake) * vA; if (a < 0.01) discard; gl_FragColor = vec4(tint, a); }",
@@ -76,9 +77,9 @@ export class Weather {
     this.drops.visible = amount > 0.02;
     if (this.drops.visible) {
       const cam = rig.camera, box = clamp(rig.dist * 1.1, 26, 900), u = this.u;
-      u.box.value = box; u.flake.value = flake; u.amount.value = amount; u.blow.value = n.wind;
+      u.box.value = box; u.flake.value = flake; u.amount.value = amount; u.blow.value = n.wind; u.high.value = 1 - 0.7 * THREE.MathUtils.smoothstep(rig.now.view, 500, 1300);
       u.eye.value.copy(cam.position).addScaledVector(cam.getWorldDirection(this.v ??= new THREE.Vector3()), box * 0.42);
-      u.tint.value.copy(look.haze).lerp(this.white ??= new THREE.Color("#ffffff"), flake ? 0.75 : 0.45).multiplyScalar(1.1 - ENV.night.value * 0.5);
+      u.tint.value.copy(look.haze).lerp(this.white ??= new THREE.Color("#ffffff"), flake ? 0.75 : 0.7).multiplyScalar(1.1 - ENV.night.value * 0.5);
     }
 
     // lightning: one soft swell of light at a time, and the thunder after it

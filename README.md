@@ -25,6 +25,16 @@ a new place and on leaving the page; the menu saves at once. Clearing the browse
 - `?peace` turns off wild encounters; `?zoom=2` renders twice the area (for looking over castles).
 - `__game.teleport(x, z)`, `__game.visit("pluto")`, `__game.fight("wolf", "bear")`.
 
+## The Sundered Country
+
+`region.html` is a second page: a whole region to look around in, with no characters. Eighteen towns lie on
+either side of one great range, with a day and night cycle and weather.
+
+- `npm run dev`, then open `/region.html`. Drag to move, scroll or pinch to zoom, right-drag (or two fingers) to look around.
+- Everything about the place (coasts, ranges, rivers, roads, towns, their names, colours and building types) is
+  data in `src/region/plan.js`. After changing it, run `npm run region` to bake `public/region/` again (about 30 s).
+- `tools/region/bake.mjs` raises and erodes the land and lays out the streets; `src/region/` draws it.
+
 ## How it's built
 
 - **three.js** renders the world as a miniature diorama seen from above. The valley is a 480x368 tile

@@ -205,7 +205,8 @@ for (const r of P.RIDGES) {
     }
 }
 // mountains keep back from the towns, and come down to them as slopes
-const townFade = (x, z) => { let f = 1; for (const t of towns) { const b = t.box, d = Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - z, 0, z - b[3])); if (d < 62) f = Math.min(f, 0.05 + 0.95 * smoothstep(3, 60, d)); } return f; };
+const spans = P.SITES.filter((s) => s.span).map((s) => { const [a, b] = s.span.map((p) => tile(p)); return { box: [Math.min(a[0], b[0]) - 34, Math.min(a[1], b[1]) - 8, Math.max(a[0], b[0]) + 34, Math.max(a[1], b[1]) + 8] }; });
+const townFade = (x, z) => { let f = 1; for (const t of [...towns, ...spans]) { const b = t.box, d = Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - z, 0, z - b[3])); if (d < 62) f = Math.min(f, 0.05 + 0.95 * smoothstep(3, 60, d)); } return f; };
 const h = new Float32Array(N);
 for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
   const k = idx(x, z);
@@ -309,7 +310,8 @@ const sites = P.SITES.map((s) => {
   for (let z = Math.floor(s.z - R); z < s.z + R; z++) for (let x = Math.floor(s.x - R); x < s.x + R; x++) {
     const d = Math.hypot(x - s.x, z - s.z), a = Math.atan2(z - s.z, x - s.x), k = idx(x, z), spur = 0.74 + 0.5 * valueNoise(Math.cos(a) * 2.6 + 20, Math.sin(a) * 2.6 + 20, 91), run = Math.max(0, d - 13), q = 1 - run / (R * spur - 13);
     if (q <= 0 || !land[k]) continue;
-    h[k] = Math.max(h[k], 24 + (s.level - 24) * Math.pow(q, 1.35) * townFade(x, z) - ridged(x / 21, z / 21, 92) * Math.min(16, run * 0.5) + 4 * Math.min(1, run / 20));
+    const foot = Math.min(24, lowAt(x, z));
+    h[k] = Math.max(h[k], foot + (s.level - foot) * Math.pow(q, 1.35) * townFade(x, z) - ridged(x / 21, z / 21, 92) * Math.min(16, run * 0.5) + 4 * Math.min(1, run / 20));
   }
 }
 for (const t of towns) townBox(t, 30, (x, z, k) => level(k, t.level + (valueNoise(x / 24, z / 24, 70) - 0.5) * 0.5, townDist(t, x, z, 3), clamp((h[k] - t.level) * 0.5, 13, 30)));

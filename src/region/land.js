@@ -270,7 +270,7 @@ export class Ground {
           // cream where a face looks to the west, violet where it turns away
           float west = smoothstep(-0.25, 0.7, dot(normalize(wn.xz + 1e-4), vec2(-0.86, 0.51)) + (slab - 0.5) * 0.5);
           bool odd = biome >= 3;
-          vec3 lo = odd ? r0[biome] : mix(vec3(0.115, 0.092, 0.185), vec3(0.42, 0.33, 0.26), west), hi = odd ? r1[biome] : mix(vec3(0.24, 0.19, 0.31), vec3(0.78, 0.68, 0.55), west);
+          vec3 lo = odd ? r0[biome] : mix(vec3(0.115, 0.092, 0.185), vec3(0.34, 0.26, 0.21), west), hi = odd ? r1[biome] : mix(vec3(0.24, 0.19, 0.31), vec3(0.64, 0.54, 0.43), west);
           vec3 rc = mix(lo, hi, clamp(slab * 1.1 - 0.1 + (ledge - 0.5) * 0.55 + (grain - 0.5) * 0.3, 0.0, 1.0));
           rc *= 0.86 + 0.28 * smoothstep(0.4, 0.62, ledge);
           vec3 stone = mix(textureGrad(tGround, vec3(fa, 4.0), fax, fay).rgb * textureGrad(tGround, vec3(fa * 0.21 + 0.4, 4.0), fax * 0.21, fay * 0.21).rgb, textureGrad(tGround, vec3(fb, 4.0), fbx, fby).rgb * textureGrad(tGround, vec3(fb * 0.21 + 0.4, 4.0), fbx * 0.21, fby * 0.21).rgb, side);

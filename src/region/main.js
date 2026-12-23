@@ -42,7 +42,7 @@ async function start() {
   const places = new Places(data, land, kit, scene);
   layGlow(places.lamps);
   progress(0.8); await breathe();
-  ENV.nearR.value = small ? 74 : 128;
+  ENV.nearR.value = small ? 58 : 128;
   const forest = new Forest({ land, kit, scene, renderer, extra: places.trees, busy: (x, z) => places.busy(x, z) });
   progress(0.92); await breathe();
   const sky = new Sky(scene, land), weather = new Weather(scene, small), life = new Life({ scene, land, places, small });
@@ -97,7 +97,7 @@ async function start() {
   const pace = (ms) => {
     if (document.hidden || ms > 400 || window.__still) return;
     slow = ms > 29 ? slow + 1 : Math.max(0, slow - 2); fast = ms < 15 ? fast + 1 : 0;
-    if (slow > 50 && quality > 0.5) { quality *= 0.84; ENV.nearR.value = Math.max(52, ENV.nearR.value * 0.85); slow = 0; resize(); }
+    if (slow > 50 && quality > 0.5) { quality *= 0.84; ENV.nearR.value = Math.max(40, ENV.nearR.value * 0.85); slow = 0; resize(); }
     else if (fast > 900 && quality < 1) { quality = Math.min(1, quality * 1.12); fast = 0; resize(); }
   };
 

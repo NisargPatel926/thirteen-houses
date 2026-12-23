@@ -163,7 +163,7 @@ export class Forest {
     this.row = { value: 0 };
     const uniforms = { tCard: { value: this.cards.colour }, tBump: { value: this.cards.normal }, row: this.row, tall: (this.tall = { value: 0 }), viewer: ENV.viewer, nearR: ENV.nearR, sunDir: ENV.sunDir };
     const vertex = (src, shaded) => src
-      .replace("#include <common>", "#include <common>\nattribute vec4 aAt, aInf; uniform vec3 viewer, sunDir; uniform float nearR, row; varying vec2 vCard; varying float vHue; varying vec3 vWp;")
+      .replace("#include <common>", "#include <common>\nattribute vec4 aAt, aInf; uniform vec3 viewer, sunDir; uniform float nearR, row; varying vec2 vCard; varying float vHue, vFrost; varying vec3 vWp;")
       .replace("#include <begin_vertex>", `
         vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
         float R = abs(aInf.y) * aAt.w;
@@ -175,7 +175,7 @@ export class Forest {
         float cell = aInf.x + row * ${this.variants.length}.0;
         vec2 q = position.xy * 0.49 * vec2(sign(aInf.y), 1.0) + 0.5;
         vCard = (vec2(mod(cell, ${GRID}.0), floor(cell / ${GRID}.0)) + q) / ${GRID}.0;
-        vHue = aInf.w; vWp = mid;`)
+        vHue = aInf.w; vWp = mid; vFrost = step(${Math.min(...this.of.snowPine)}.0 - 0.5, aInf.x) * step(aInf.x, ${Math.max(...this.of.snowPine)}.5);`)
       .replace("#include <worldpos_vertex>", shaded ? "#include <worldpos_vertex>\nworldPosition = vec4(mid + sunDir * R * 1.5, 1.0);" : "#include <worldpos_vertex>");
     const mat = new THREE.MeshLambertMaterial();
     mat.onBeforeCompile = (sh) => {
@@ -183,7 +183,7 @@ export class Forest {
       useEnv(sh);
       sh.vertexShader = vertex(sh.vertexShader, true);
       sh.fragmentShader = sh.fragmentShader
-        .replace("#include <common>", `#include <common>\nvarying vec2 vCard; varying float vHue; varying vec3 vWp; uniform sampler2D tCard, tBump; uniform float tall; vec3 bump;\n${ENV_GLSL}`)
+        .replace("#include <common>", `#include <common>\nvarying vec2 vCard; varying float vHue, vFrost; varying vec3 vWp; uniform sampler2D tCard, tBump; uniform float tall; vec3 bump;\n${ENV_GLSL}`)
         .replace("#include <map_fragment>", `
           vec4 card = texture2D(tCard, vCard);
           if (card.a < 0.4) discard;
@@ -191,6 +191,7 @@ export class Forest {
           float up = dot(bump, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
           vec3 col = leaf(pow(card.rgb, vec3(2.2))) * (0.92 + 0.3 * vHue) * (1.0 + 0.6 * tall);
           col = mix(col, canopy(vWp.xz) * (0.8 + 0.4 * vHue), tall * 0.85 * smoothstep(0.0, 0.2, (col.g - max(col.r, col.b)) / (col.g + 0.001)));
+          col = mix(col, vec3(0.42, 0.52, 0.7) * (0.85 + 0.3 * vHue), tall * 0.9 * vFrost);
           bump = normalize(mix(bump, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), tall * 0.7));
           col = mix(col, vec3(0.86, 0.89, 0.97), smoothstep(-0.1, 0.7, up + snow - 0.9) * smoothstep(0.05, 0.5, snow));
           diffuseColor.rgb = col * cloudShade(vWp.xz) * mix(1.0, 0.8, wet);

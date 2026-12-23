@@ -3,7 +3,7 @@
 // (world/climate.js), and dusk, night and weather are laid over it.
 
 import * as THREE from "three";
-import { LOOKS_AT, tile, S } from "./plan.js";
+import { LOOKS_AT, W, H, tile, S } from "./plan.js";
 import { LOOKS } from "../world/climate.js";
 import { B } from "../world/heightmap.js";
 import { ENV } from "./env.js";
@@ -17,7 +17,7 @@ const mix = (a, b, t) => { for (const k of COLOURS) a[k].lerp(b[k], t); for (con
 const DAY = copy(LOOKS.autumn);
 DAY.haze = C("#a9c3d8"); DAY.sky = C("#b2c8f0"); DAY.shallow = C("#3fc0c4"); DAY.deep = C("#0f5a9c"); DAY.high.set(1.03, 1, 0.95); DAY.vignette = 0.32; DAY.sunK = 3.6;
 const LOOK = Object.fromEntries(Object.entries(LOOKS).map(([k, L]) => [k, copy(L)]));
-LOOK.winter.haze = C("#c9d0ea"); LOOK.oasis.haze = C("#d8cda0"); LOOK.wood.haze = C("#7f9a8c"); LOOK.oasis.shallow = C("#46bcae"); LOOK.oasis.deep = C("#0f6a84");
+LOOK.lava.sunK *= 1.35; LOOK.lava.haze = C("#8a6a78"); LOOK.winter.haze = C("#c9d0ea"); LOOK.oasis.haze = C("#d8cda0"); LOOK.wood.haze = C("#7f9a8c"); LOOK.oasis.shallow = C("#46bcae"); LOOK.oasis.deep = C("#0f6a84");
 const NIGHT = copy(LOOKS.night);
 Object.assign(NIGHT, { haze: C("#1a2760"), sun: C("#b4c0f4"), sky: C("#7284c4"), ground: C("#363c5c"), shallow: C("#2a4c78"), deep: C("#101f48"), sat: 0.98, sunK: 1.35, hemiK: 1.6, exposure: 1.02, vignette: 0.55 });
 NIGHT.low.set(0.86, 0.9, 1.18); NIGHT.high.set(1, 0.98, 1.02);
@@ -27,7 +27,8 @@ const GREY = { haze: C("#8d99a6"), sky: C("#a4b0c0") };
 export class Sky {
   constructor(scene, land) {
     this.land = land;
-    this.hour = 14.8;
+    this.hour = 13.6;
+    this.under = 0;
     this.look = copy(DAY); this.local = copy(DAY);
     this.sun = new THREE.DirectionalLight();
     this.hemi = new THREE.HemisphereLight();
@@ -120,6 +121,13 @@ export class Sky {
     L.sky.lerp(this.g.copy(GREY.sky).multiplyScalar(lerp(1, 0.5, night)), grey * 0.7);
     L.shallow.lerp(this.g.copy(GREY.haze).multiplyScalar(0.45 * dim), grey * 0.4); L.deep.multiplyScalar(1 - grey * 0.25);
     L.sat *= 1 - grey * 0.16;
+    L.hemiK *= 1 + gold * 0.45 * (1 - night * 0.5); // the sky goes on glowing after the sun has gone
+    // the eye opens in the shadow of the mountains
+    const sh = this.dir, y0 = this.land.topAt(n.x, n.z) + 3, flat = Math.max(0.05, Math.hypot(sh.x, sh.z));
+    let hid = 0;
+    for (let k = 1; k <= 26 && !hid; k++) { const s = k * 16, x = n.x + (sh.x / flat) * s, z = n.z + (sh.z / flat) * s; if (x > 0 && z > 0 && x < W && z < H && this.land.heightAt(x, z) > y0 + (sh.y / flat) * s) hid = 1; }
+    this.under += (hid * (1 - night) * (1 - wide) - this.under) * (snap ? 1 : 1 - Math.exp(-dt * 1.1));
+    L.exposure *= 1 + this.under * 0.5;
     const F = ENV.flash.value;
 
     this.sun.color.copy(L.sun); this.sun.intensity = L.sunK;
