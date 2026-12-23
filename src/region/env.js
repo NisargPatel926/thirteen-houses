@@ -65,6 +65,12 @@ export const ENV_GLSL = /* glsl */ `
   }
   // this country's leaves are emerald, not olive
   vec3 leaf(vec3 c) { return mix(c, c * vec3(0.66, 1.16, 1.12), smoothstep(0.0, 0.25, (c.g - max(c.r, c.b)) / (c.g + 0.001))) * 1.12; }
+  // from far off the woods run together into rounded masses, lime where they face the sun and teal where they don't
+  vec3 canopy(vec2 p) {
+    vec2 q = p + (texture2D(tNoise, p / 61.0).rg - 0.5) * 16.0;
+    float a = texture2D(tNoise, q / 330.0).g, b = texture2D(tNoise, (q + vec2(-7.0, 6.0)) / 330.0).g, c = texture2D(tNoise, p / 95.0).r - texture2D(tNoise, (p + vec2(-3.0, 3.0)) / 95.0).r;
+    return mix(vec3(0.012, 0.13, 0.095), vec3(0.17, 0.43, 0.07), clamp(0.46 + (a - b) * 3.4 + c * 1.6, 0.0, 1.0));
+  }
   vec3 glowAt(vec2 p) { vec3 g = texture2D(tGlow, p / vec2(${W}.0, ${H}.0)).rgb; return g * g * night * 4.5; }
 `;
 export function useEnv(shader) {

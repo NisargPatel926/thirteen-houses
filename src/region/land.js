@@ -203,7 +203,8 @@ export class Ground {
         }
         // broad slabs, the beds of rock running through them on a slant, and grit
         vec3 rockAt(vec2 u) {
-          return vec3(texture2D(tNoise, u / vec2(74.0, 128.0)).r, texture2D(tNoise, vec2(u.x / 240.0, (u.y + u.x * 0.22) / 52.0)).b, texture2D(tNoise, u / vec2(17.0, 25.0)).a);
+          vec2 w = u + (texture2D(tNoise, u / 410.0).ba - 0.5) * 60.0; // bent first, so that nothing is seen to repeat
+          return vec3(texture2D(tNoise, w / vec2(290.0, 460.0)).r * 0.6 + texture2D(tNoise, w / vec2(97.0, 170.0) + 0.3).g * 0.4, texture2D(tNoise, vec2(w.x / 520.0, (w.y + w.x * 0.22) / 150.0)).b, texture2D(tNoise, u / vec2(43.0, 61.0)).a);
         }
         vec3 paint(int t, vec2 p) {
           vec3 base = mix(g0[t], g1[t], smoothstep(0.32, 0.68, mixer.x));
@@ -234,7 +235,9 @@ export class Ground {
         }
         col /= wsum;
         // the forest floor lies in its own shade
-        col *= mix(vec3(1.0), vec3(0.66, 0.74, 0.62), sf.b * (0.7 + 0.3 * mixer.w));
+        float off = length(vWp - cameraPosition), afar = smoothstep(700.0, 2600.0, off);
+        col *= mix(vec3(1.0), vec3(0.66, 0.74, 0.62), sf.b * (0.7 + 0.3 * mixer.w) * (1.0 - afar));
+        if (biome == 0 || biome == 5) col = mix(col, canopy(p), smoothstep(0.1, 0.5, sf.b) * afar * 0.9);
 
         // cart tracks: two worn ruts and a grassy crown
         float rd = sf.r * 6.375 + (mixer.z - 0.5) * 0.7 + (mixer.w - 0.5) * 0.3;
@@ -250,7 +253,7 @@ export class Ground {
         float pv = sf.g * 5.1 - 2.0;
         if (pv > -0.4) {
           float on = smoothstep(-0.12, 0.06, pv);
-          vec3 stone = paint(6, p) * mix(vec3(1.0), vec3(0.86, 0.9, 1.05), biome == 2 ? 1.0 : 0.0);
+          vec3 stone = paint(6, p) * vec3(0.8, 0.82, 0.88) * mix(vec3(1.0), vec3(0.86, 0.9, 1.05), biome == 2 ? 1.0 : 0.0);
           stone *= mix(0.72, 1.0, smoothstep(0.0, 0.5, pv)) + smoothstep(0.24, 0.3, pv) * (1.0 - smoothstep(0.42, 0.5, pv)) * 0.35;
           col = mix(col, stone, on);
         }
@@ -265,13 +268,13 @@ export class Ground {
           float slab = rk.x, ledge = rk.y, grain = rk.z;
           wn = normalize(wn + (vec3(texture2D(tNoise, vWp.zy / 31.0 + 0.2).g, slab, texture2D(tNoise, vWp.xy / 31.0).b) - 0.5) * vec3(0.9, 0.5, 0.9) * bare);
           // cream where a face looks to the west, violet where it turns away
-          float west = smoothstep(-0.35, 0.55, dot(normalize(wn.xz + 1e-4), vec2(-0.92, 0.38)) + (slab - 0.5) * 0.7);
+          float west = smoothstep(-0.25, 0.7, dot(normalize(wn.xz + 1e-4), vec2(-0.86, 0.51)) + (slab - 0.5) * 0.5);
           bool odd = biome >= 3;
           vec3 lo = odd ? r0[biome] : mix(vec3(0.115, 0.092, 0.185), vec3(0.42, 0.33, 0.26), west), hi = odd ? r1[biome] : mix(vec3(0.24, 0.19, 0.31), vec3(0.78, 0.68, 0.55), west);
           vec3 rc = mix(lo, hi, clamp(slab * 1.1 - 0.1 + (ledge - 0.5) * 0.55 + (grain - 0.5) * 0.3, 0.0, 1.0));
           rc *= 0.86 + 0.28 * smoothstep(0.4, 0.62, ledge);
           vec3 stone = mix(textureGrad(tGround, vec3(fa, 4.0), fax, fay).rgb * textureGrad(tGround, vec3(fa * 0.21 + 0.4, 4.0), fax * 0.21, fay * 0.21).rgb, textureGrad(tGround, vec3(fb, 4.0), fbx, fby).rgb * textureGrad(tGround, vec3(fb * 0.21 + 0.4, 4.0), fbx * 0.21, fby * 0.21).rgb, side);
-          rc *= mix(vec3(1.0), stone / (meanK[4] * meanK[4]), 0.8);
+          rc *= mix(vec3(1.0), stone / (meanK[4] * meanK[4]), mix(0.7, 0.0, smoothstep(50.0, 260.0, off)));
           // the heights go violet and grey, and snow keeps to every ledge that will hold it
           rc = mix(rc, rc * vec3(0.9, 0.95, 1.18), smoothstep(90.0, 260.0, vWp.y));
           float hold = smoothstep(100.0, 215.0, vWp.y + (mixer.y - 0.5) * 80.0) * smoothstep(0.34, 0.5, wn.y + (ledge - 0.5) * 0.55 + (grain - 0.5) * 0.2 + smoothstep(160.0, 340.0, vWp.y) * 0.22);

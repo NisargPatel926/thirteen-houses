@@ -78,7 +78,7 @@ export class Life {
       transparent: true, depthWrite: false, uniforms: this.u,
       vertexShader: `attribute vec4 aAt, aInf; uniform float time, down, cloud; varying vec2 vQ; varying float vA; varying vec4 vI; varying float vD;
         void main() { float t = fract(aInf.x + time * 0.0035); vec4 mv = viewMatrix * vec4(aAt.xyz + vec3((t - 0.5) * 190.0, sin(t * 6.0) * 6.0, (t - 0.5) * 50.0), 1.0); mv.xy += position.xy * vec2(1.7, 0.72) * aAt.w; vQ = position.xy; vI = aInf; vD = -mv.z;
-          vA = sin(t * 3.14159) * aInf.z * mix(1.0, 0.16, down) * (0.7 + cloud * 0.5) * smoothstep(aAt.w * 0.8, aAt.w * 3.2, -mv.z); gl_Position = vA < 0.01 ? vec4(9.0) : projectionMatrix * mv; }`,
+          vA = sin(t * 3.14159) * aInf.z * mix(1.0, 0.16, down) * (0.7 + cloud * 0.5) * smoothstep(aAt.w * 1.5, aAt.w * 6.0, -mv.z); gl_Position = vA < 0.01 ? vec4(9.0) : projectionMatrix * mv; }`,
       fragmentShader: `varying vec2 vQ; varying float vA, vD; varying vec4 vI; uniform sampler2D tNoise; uniform vec3 light, haze; uniform float near, far, time;
         void main() { float d = length(vQ), n = texture2D(tNoise, vQ * vec2(0.17, 0.09) + vI.yw + time * 0.002).r * 0.65 + texture2D(tNoise, vQ * 0.31 + vI.wy).g * 0.35; float a = smoothstep(1.0, 0.25, d + (0.55 - n) * 1.3) * vA * smoothstep(1.0, 0.8, d); if (a < 0.004) discard;
           vec3 c = light * mix(0.82, 1.12, clamp(vQ.y * 0.5 + 0.5 + (n - 0.5) * 0.6, 0.0, 1.0)); gl_FragColor = vec4(mix(c, haze, smoothstep(near, far, vD) * 0.8), a); }`,

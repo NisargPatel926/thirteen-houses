@@ -53,10 +53,11 @@ async function start() {
   sun.castShadow = true;
   sun.shadow.mapSize.set(SHADOW, SHADOW);
   sun.shadow.radius = 2.4;
+  sun.shadow.intensity = 0.78; // the range throws a very long shadow, and there are towns in it
 
   // ---- places to go ------------------------------------------------------------------------------------------
   const spots = [
-    ...TOWNS.map((t) => { const p = data.towns.find((q) => q.id === t.id); return { id: t.id, name: t.name, sub: t.sub, town: 1, big: 0, x: p.centre[0], z: p.centre[1], y: p.level, r: p.radius, top: 16, music: t.music, go: { view: p.radius * 1.55, tilt: 40 * DEG, yaw: 0 } }; }),
+    ...TOWNS.map((t) => { const p = data.towns.find((q) => q.id === t.id); return { id: t.id, name: t.name, sub: t.sub, town: 1, big: 0, x: p.centre[0], z: p.centre[1], y: p.level, r: p.radius, top: 16, music: t.music, go: { view: p.radius * 1.55, tilt: 40 * DEG, yaw: (t.yaw ?? 0) * DEG } }; }),
     ...SITES.map((s) => { const [x, z] = tile(s.at); return { id: s.id, name: s.name, sub: s.sub, town: 0, big: ["summit", "volcano", "crownstair"].includes(s.id) ? 1 : 0, x, z, y: land.topAt(x, z), r: s.view * 0.5, top: 14, music: s.music, go: { view: s.view, tilt: (s.tilt ?? 38) * DEG, yaw: (s.yaw ?? 0) * DEG } }; }),
   ];
   const whole = () => { const a = camera.aspect; return { x: W / 2, z: H / 2 + 120, view: clamp(a > 1.28 ? 1720 : 2050 / Math.max(0.6, a), 900, 3300), tilt: 62 * DEG, yaw: 0 }; };
@@ -146,7 +147,7 @@ async function start() {
     const u = post.finalMat.uniforms, tilt = n.tilt + rig.lift, low = 1 - clamp((tilt - 12 * DEG) / (34 * DEG), 0, 1);
     u.focusBand.value = n.view * (0.42 + low * 2.4); u.focusRange.value = n.view * (1.5 + low * 9);
     u.shaftColor.value.multiplyScalar(clamp(1 - n.view / 420, 0, 1) * (1 - weather.now.cloud * 0.7));
-    u.dofK.value = 0.9; u.bandK.value = (0.62 - 0.45 * low) * (n.view > 900 ? 0.45 : 1);
+    u.dofK.value = 0.9; u.bandK.value = (0.62 - 0.6 * low) * (n.view > 900 ? 0.45 : 1);
     post.aoMat.uniforms.aoRadius.value = clamp(n.view / 46, 0.8, 26); post.aoBlurMat.uniforms.edge.value = 4 / clamp(n.view / 46, 0.8, 26);
     u.aoK.value = n.view > 600 ? 1.1 : clamp(2.1 - n.view / 380, 1.3, 2.1);
     post.render(scene, camera, { focusDist: rig.dist, time: t });

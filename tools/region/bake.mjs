@@ -179,14 +179,22 @@ for (const r of P.RIDGES) {
     for (let x = Math.max(0, Math.floor(Math.min(...xs) - reach)); x <= Math.min(W - 1, Math.max(...xs) + reach); x++) {
       const big = r.spine ? 30 : 15;
       const px = x + (fbm(x / 44, z / 44, 31, 4) - 0.5) * big * 1.5, pz = z + (fbm(x / 44, z / 44, 32, 4) - 0.5) * big * 1.5;
-      let best = 0;
+      let best = 0, bq = 0, bs = 0, run = 0;
       for (let k = 0; k + 1 < pts.length; k++) {
         const a = pts[k], b = pts[k + 1], ex = b[0] - a[0], ez = b[1] - a[1], t = clamp(((px - a[0]) * ex + (pz - a[1]) * ez) / (ex * ex + ez * ez));
         const d = Math.hypot(px - a[0] - ex * t, pz - a[1] - ez * t), h = lerp(a[2], b[2], t), w = lerp(a[3], b[3], t);
         const q = 1 - d / w;
-        if (q > 0) best = Math.max(best, h * Math.pow(q, r.sharp ?? 1.1));
+        const len = Math.hypot(ex, ez), m = q > 0 ? h * Math.pow(q, r.sharp ?? 1.1) : 0;
+        if (m > best) { best = m; bq = q; bs = run + t * len + (ex * (pz - a[1]) - ez * (px - a[0]) > 0 ? 31 : 0); }
+        run += len;
       }
       if (best <= 0) continue;
+      // buttresses come down off the crest with deep ravines between them, forking towards the foot
+      if (r.spine) {
+        const gap = tall === P.SPINE ? 66 : 40, s = (bs + (valueNoise(x / 58, z / 58, 45) - 0.5) * 46) / gap;
+        const v = Math.abs(Math.sin(s * Math.PI)) * 0.72 + Math.abs(Math.sin(s * Math.PI * 2 + 0.6)) * 0.28 * (1 - bq);
+        best *= 1 - 0.56 * v * smoothstep(0, 0.22, bq) * (1 - 0.6 * smoothstep(0.6, 1, bq));
+      }
       // the great range is no even wall: it heaves up into separate peaks with saddles between them
       if (tall === P.SPINE) best *= 0.8 + 0.44 * smoothstep(0.3, 0.75, valueNoise(x / 74, z / 74, 43));
       const k = idx(x, z), fold = ridged(x / 38, z / 38, 40);
@@ -449,6 +457,12 @@ for (const r of P.ROADS) {
 log(`roads: ${bridges.length} bridges, ${portals.length} portals`);
 
 // ---- streets ---------------------------------------------------------------------------------------------------
+// the ground a town is built on: flagstones between the houses of a city, swept sand in a mining town
+const floor = new Uint8Array(N);
+for (const t of towns) if (t.style.floor) {
+  const [kind, share] = t.style.floor;
+  townBox(t, 4, (x, z, k) => { if (townDist(t, x, z, -2) < 0 && valueNoise(x / 13, z / 13, 640) * 0.7 + valueNoise(x / 5, z / 5, 641) * 0.3 < 0.25 + share * 0.45 + (share >= 1 ? 1 : 0)) floor[k] = kind === "sand" ? T.ROAD : T.PAVE; });
+}
 const paveD = new Float32Array(N).fill(-9); // how far inside the paving (negative: outside)
 const cliffy = (x, z) => Math.hypot(at(x + 1, z) - at(x - 1, z), at(x, z + 1) - at(x, z - 1)) / 2;
 const occ = new Uint8Array(N); // 1 street or square, 2 landmark, 3 house, 4 garden thing
@@ -634,6 +648,7 @@ for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
     if (f > 0.45 && (b === B.TEMPERATE || b === B.FOREST) && t !== T.ROCK) t = T.FOREST;
   }
   for (const q of fields) if (x > q[0] && x < q[2] && z > q[1] && z < q[3] && slope < 0.5 && wet[k] > 2 && roadD[k] > 3 && siteDist[k] > 5) { t = T.FIELD; f = 0; }
+  if (floor[k] && t !== T.SAND) t = floor[k];
   type[k] = t; biome[k] = b; forest[k] = Math.round(f * 255);
 }
 // level the crop fields a little

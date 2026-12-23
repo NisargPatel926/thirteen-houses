@@ -189,7 +189,9 @@ export class Forest {
           if (card.a < 0.4) discard;
           bump = normalize(texture2D(tBump, vCard).xyz * 2.0 - 1.0);
           float up = dot(bump, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
-          vec3 col = leaf(pow(card.rgb, vec3(2.2))) * (0.92 + 0.3 * vHue) * (1.0 + 0.45 * tall);
+          vec3 col = leaf(pow(card.rgb, vec3(2.2))) * (0.92 + 0.3 * vHue) * (1.0 + 0.6 * tall);
+          col = mix(col, canopy(vWp.xz) * (0.8 + 0.4 * vHue), tall * 0.85 * smoothstep(0.0, 0.2, (col.g - max(col.r, col.b)) / (col.g + 0.001)));
+          bump = normalize(mix(bump, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), tall * 0.7));
           col = mix(col, vec3(0.86, 0.89, 0.97), smoothstep(-0.1, 0.7, up + snow - 0.9) * smoothstep(0.05, 0.5, snow));
           diffuseColor.rgb = col * cloudShade(vWp.xz) * mix(1.0, 0.8, wet);
           totalEmissiveRadiance += diffuseColor.rgb * glowAt(vWp.xz) * 0.6;`)
@@ -247,7 +249,7 @@ export class Forest {
     const c = camera.position, dir = camera.getWorldDirection(new THREE.Vector3());
     ENV.viewer.value.set(c.x, c.y - groundY, c.z);
     this.row.value = dir.y < -0.6 ? 1 : 0;
-    this.tall.value = THREE.MathUtils.smoothstep(c.y - groundY, 420, 2200); // seen from very far up the woods would go to black
+    this.tall.value = THREE.MathUtils.smoothstep(c.y - groundY, 500, 2000); // seen from very far up the woods would go to black
     const R = ENV.nearR.value, high = c.y - groundY > R;
     if (high) { if (!this.bare) { for (const m of [...this.models, ...this.littles]) m.count = 0; this.bare = true; this.last.x = 1e9; } return; }
     if (this.last.distanceTo(c) < 4 && this.lastDir.dot(dir) > 0.997 && this.lastR === R) { if (this.last.distanceTo(c) < 0.01) return; }
