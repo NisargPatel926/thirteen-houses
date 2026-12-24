@@ -11,10 +11,10 @@
 
 import { BattleUi } from "../ui/battleUi.js";
 import { Strokes, WIPE } from "./strokes.js";
-import { CAMERA, xpToNext } from "../config.js";
+import { CAMERA } from "../config.js";
 
 const COMMANDS = [
-  { id: "attack", label: "Attack", hint: "Strike with the sickle" },
+  { id: "attack", label: "Attack", hint: "Strike with the adze" },
   { id: "power", label: "Power strike", hint: "A heavy blow that breaks two shields", cost: 25 },
   { id: "defend", label: "Defend", hint: "Halve the damage and recover 15 stamina" },
   { id: "flee", label: "Flee", hint: "Try to escape" },
@@ -337,17 +337,9 @@ export class Battle {
   *victory() {
     const p = this.player;
     const xp = this.enemies.reduce((s, e) => s + e.xp, 0);
-    p.xp += xp;
     this.phase = "victory";
     this.sound?.setScene("victory");
-    this.spoils = { xp, levels: [] };
-    while (p.xp >= xpToNext(p.level)) {
-      p.xp -= xpToNext(p.level);
-      p.level++;
-      p.maxHp += 12; p.maxStamina += 8; p.atk += 2; p.def += 1; p.spd += 1;
-      p.hp = p.maxHp; p.stamina = p.maxStamina;
-      this.spoils.levels.push(p.level);
-    }
+    this.spoils = { xp, levels: p.gainXp(xp) };
     if (this.spoils.levels.length) {
       this.strokes.add("level", this.kaelX(), this.groundY(), { text: "Level up!" });
       this.sfx("levelup");

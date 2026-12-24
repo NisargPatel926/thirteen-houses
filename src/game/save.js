@@ -1,18 +1,22 @@
 // Saved games: three slots in the browser's own storage, each one a plain, versioned object. Anything that
 // can't be read is reported rather than thrown away, and a save from a newer version is never overwritten.
 
+import { newStory, validStory } from "./story.js";
+
 export const SLOTS = 3;
-export const VERSION = 1;
+export const VERSION = 2;
 const KEY = (n) => `thirteen-houses.save.${n}`;
 
 // one step per version: MIGRATE[1] turns a version 1 save into version 2, and so on
-const MIGRATE = {};
+const MIGRATE = {
+  1: (d) => ({ ...d, story: newStory("meet") }), // from before the story: Kael has yet to meet House Mars
+};
 
 const NUMBERS = ["x", "z", "level", "xp", "hp", "maxHp", "stamina", "maxStamina", "atk", "def", "spd"];
 const sound = (d) =>
   d && typeof d === "object" && d.player && NUMBERS.every((k) => Number.isFinite(d.player[k])) &&
   Number.isInteger(d.player.level) && d.player.level >= 1 && d.player.hp > 0 && d.player.maxHp > 0 &&
-  Number.isFinite(d.savedAt) && Number.isFinite(d.seconds);
+  Number.isFinite(d.savedAt) && Number.isFinite(d.seconds) && validStory(d.story);
 
 function browserStorage() {
   try { return globalThis.localStorage ?? null; } catch { return null; } // blocked by the browser's settings
@@ -43,10 +47,10 @@ export class Saves {
   }
 
   /** Keep a game in a slot. False if the browser won't store it. */
-  write(n, { player, place, seconds }, now = Date.now()) {
+  write(n, { player, place, seconds, story }, now = Date.now()) {
     try {
       if (!this.storage) return false;
-      this.storage.setItem(KEY(n), JSON.stringify({ version: VERSION, savedAt: now, seconds: Math.round(seconds), place, player }));
+      this.storage.setItem(KEY(n), JSON.stringify({ version: VERSION, savedAt: now, seconds: Math.round(seconds), place, player, story }));
       return true;
     } catch {
       return false;

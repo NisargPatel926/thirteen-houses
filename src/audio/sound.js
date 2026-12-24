@@ -590,7 +590,7 @@ const SONG_DEFS = {
       { c: "C D", m: "A5-2 G5-2 F#5-2 D5-2" }, { c: "G", m: "G5-6 r-2" },
     ],
   },
-  // "Sickle and Fang": C minor battle
+  // "Adze and Fang": C minor battle
   battle: {
     bpm: 148, beats: 4, level: 1.15, arrange: arrBattle,
     intro: [{ c: "Cm" }, { c: "Cm" }],

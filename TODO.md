@@ -2,10 +2,13 @@
 
 ## Story and campaign
 - [ ] Draft plan for review: [docs/GAME_PLAN.md](docs/GAME_PLAN.md) (story, houses, sieges, diplomacy, milestones)
+- [x] The opening: the thirteen doors, meeting House Mars, the first hunt; journal and trust
+- [ ] Day clock and the dawn turn
+- [ ] The captaincy: duel, vote or share
 
 ## Sorting
-- [ ] Sorting ceremony: questions or trials that place the player in one of the 13 houses
-- [ ] Per-house perks (e.g. Vulcan crafts cheaper, Diana tracks animals, Neptune swims)
+- [x] Sorting ceremony: thirteen doors ask, three answers give Kael lasting gifts, Mars opens
+- [ ] Per-house perks once a house is won (see the plan)
 
 ## Combat (turn-based, RPG style)
 - [x] Encounters in tall grass, slash-wipe transition, fight staged in the 3D world

@@ -1,6 +1,6 @@
 // Castle gates that open for whoever walks up to them. Each gate is a fixed dark arch frame plus two
 // oak leaves hinged at the sides of the archway; when someone comes near, the leaves swing inward
-// (into the gate passage) and close again once they have gone.
+// (into the gate passage) and close again once they have gone. A gate can be locked (never opens) or held open.
 
 import * as THREE from "three";
 import { gateTextures } from "./buildMats.js";
@@ -41,7 +41,7 @@ export class Gates {
       this.scene.add(pivot);
       return pivot;
     };
-    const g = { x, y, z, name, left: leaf(-1), right: leaf(1), open: 0, want: false };
+    const g = { x, y, z, name, left: leaf(-1), right: leaf(1), open: 0, want: false, locked: false, held: false };
     this.list.push(g);
     return g;
   }
@@ -52,11 +52,12 @@ export class Gates {
    */
   update(dt, actors, onChange) {
     for (const g of this.list) {
-      let want = false;
+      let want = g.held;
       for (const a of actors) {
         const dx = a.x - g.x, dz = a.z - g.z;
         if (Math.abs(dx) < 2.4 && dz > -3.4 && dz < 2.6) { want = true; break; }
       }
+      if (g.locked) want = false;
       if (want !== g.want) {
         g.want = want;
         onChange?.(g, want);

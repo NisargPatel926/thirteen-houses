@@ -88,6 +88,7 @@ const RANGES = [
 
 // Named regions for the banner when you walk into one (checked in order).
 export const REGIONS = [
+  { id: "doors", name: "The Thirteen Doors", sub: "Where the Proving begins", test: () => false }, // laid out in doors.js
   { name: "The Wolf's Rim", sub: "Canyon heights", test: (u, v, b, h) => v < 0.07 },
   { name: "The Nightwood", sub: "Under Pluto's shadow", test: (u, v) => nightAt(u, v) > 0.45 },
   { name: "The Frostpeaks", sub: "The high snows", test: (u, v, b, h) => b === B.SNOW && u < 0.5 },

@@ -23,6 +23,9 @@ import { Townsfolk } from "./entities/npcs.js";
 import { Hud } from "./ui/hud.js";
 import { Menu } from "./ui/menu.js";
 import { Saves } from "./game/save.js";
+import { Campaign } from "./game/campaign.js";
+import { Talk } from "./ui/talk.js";
+import { buildDoors } from "./world/doors.js";
 import { Battle } from "./battle/battle.js";
 import { Sound } from "./audio/sound.js";
 import { BattleStage } from "./battle/stage.js";
@@ -66,6 +69,7 @@ const [kit] = await Promise.all([loadKit(), loadBuildMats(), loadCreatures()]);
 setArchModules(kit);
 const castle = buildCastle(map, scene);
 const forts = buildFortresses(map, scene);
+const doors = buildDoors(map, scene);
 // sound: everything is synthesised; the browser lets it start on the first key or click
 const sound = new Sound();
 sound.setScene("field");
@@ -76,6 +80,8 @@ window.addEventListener("pointerdown", unlockSound);
 const gates = new Gates(scene);
 gates.add(castle.gate.x, castle.gate.y, castle.gate.door, castle.gate.scale, "mars", castle.gate.width);
 for (const f of forts.list) gates.add(f.gate.x, f.gate.y, f.gate.door, f.gate.scale, f.house.id, f.gate.width);
+const doorGates = doors.list.map((d) => gates.add(d.x, d.y, d.z + 0.05, 0.98, "door:" + d.id, 1.9));
+for (const g of doorGates) g.locked = true;
 // every site is levelled: lay the smooth ground over the valley, then the water, bridges and plants
 map.settle();
 const water = buildWater(map);
@@ -93,6 +99,7 @@ for (const t of castle.towerTops) {
   if (t.big) fx.add("brazier", t.x, t.y + 0.05, t.z + 0.6, { light: { intensity: 40, distance: 12, dy: 1.6 }, cull: 60 });
 }
 for (const e of castle.fx) fx.add(e.kind, e.x, e.y, e.z, { light: e.light ?? undefined, cull: e.cull ?? 40 });
+for (const e of doors.fx) fx.add(e.kind, e.x, e.y, e.z, { light: e.light, cull: e.cull });
 fx.add("campfire", castle.courtyard.x + 3, castle.courtyard.y, castle.courtyard.z, { light: { intensity: 24, distance: 9, dy: 0.8 } });
 fx.addMover("bird", castle.gate.x, castle.gate.y + 9, castle.gate.z - 4, 9, 0.35, { cull: 60 });
 fx.addMover("bird", castle.gate.x + 6, castle.gate.y + 11, castle.gate.z - 2, 12, 0.27, { phase: 2, cull: 60 });
@@ -126,6 +133,7 @@ let camDist = 34;
 let camBase = 34; // the explore distance; fights pull in closer
 let camYaw = YAW; // fights face due north, the way their layout expects
 const BATTLE_ZOOM = 0.54;
+const TALK_ZOOM = 0.6;
 const camTarget = new THREE.Vector3().copy(player.pos);
 
 const post = new Post(renderer);
@@ -133,6 +141,14 @@ const hud = new Hud(document.getElementById("ui"), map, {
   muted: () => sound.muted,
   opened: () => sound.ui("map"),
   menu: () => pause(),
+  speak: () => campaign.speak(),
+});
+const talk = new Talk(hud.root, hud.mapEl, { sound: (kind) => sound.ui(kind) });
+const campaign = new Campaign({
+  scene, map, player, folk, hud, talk, sound, doors, castle,
+  doorGate: doorGates[doors.list.findIndex((d) => d.id === "mars")],
+  teleport: (x, z) => window.__game.teleport(x, z),
+  save: () => save(),
 });
 
 // --- the title card, the Esc menu and saved games. `slot` is the save being played, or null when the page was
@@ -142,7 +158,7 @@ const game = { slot: hot?.slot ?? null, seconds: hot?.seconds ?? 0, sinceSave: 0
 const AUTOSAVE = 60; // seconds
 function save(loud = false) {
   if (game.slot === null || battle.active || menu.mode === "title") return false;
-  const ok = saves.write(game.slot, { player: player.snapshot(), place: hud.placeOf(player)[0], seconds: game.seconds });
+  const ok = saves.write(game.slot, { player: player.snapshot(), place: hud.placeOf(player)[0], seconds: game.seconds, story: campaign.s });
   game.sinceSave = 0;
   if (loud && ok) hud.note("Game saved");
   if (!ok && (loud || !game.failed)) hud.note("This game couldn't be saved. The browser is blocking storage, or it is full.");
@@ -157,11 +173,14 @@ function play(slot, data) {
     game.slot = slot;
     game.seconds = data?.seconds ?? 0;
     game.failed = false;
-    const at = data && player.groundAt(data.player.x, data.player.z) !== null ? data.player : castle.spawn;
+    campaign.begin(data?.story ?? null); // before finding Kael's place: it opens or shuts the way through the doors
+    const ok = data && player.groundAt(data.player.x, data.player.z) !== null;
+    const at = ok ? data.player : !data || ["doors", "passage"].includes(data.story.stage) ? doors.spawn : castle.spawn;
     window.__game.teleport(at.x, at.z);
     calm = 3;
     encounterAt = nextEncounter();
     showTitle(false);
+    if (!data) campaign.start();
     save();
   });
 }
@@ -170,13 +189,14 @@ function showTitle(on) {
   if (on) {
     if (hud.panel) hud.toggle(null);
     game.slot = null;
+    campaign.begin(null);
     player.restore(null);
     window.__game.teleport(castle.spawn.x, castle.spawn.z);
     menu.open("title");
   }
 }
 function pause() {
-  if (menu.mode || battle.active || hud.covering) return;
+  if (menu.mode || battle.active || hud.covering || talk.active) return;
   if (hud.panel) hud.toggle(null);
   keys.clear();
   player.moving = player.sprinting = false;
@@ -230,6 +250,7 @@ function startBattle(pack) {
 }
 battle.onEnd = (result) => {
   calm = 3;
+  if (result === "victory") campaign.won(battle.enemies.length);
   if (result === "defeat") {
     player.hp = player.maxHp;
     player.stamina = player.maxStamina;
@@ -281,8 +302,11 @@ window.addEventListener("keydown", (e) => {
     if (!e.repeat) battle.key(e.code);
     return;
   }
+  if (talk.active) return talk.key(e);
   keys.add(e.code);
   if (e.repeat) return;
+  if (e.code === "KeyE" && !hud.panel) campaign.speak();
+  if (e.code === "KeyJ") hud.toggle("journal");
   if (e.code === "KeyM") hud.toggle("map");
   if (e.code === "KeyH" || e.key === "?") hud.toggle("help");
   if (e.code === "Escape") { if (hud.panel) hud.toggle(null); else pause(); }
@@ -292,7 +316,7 @@ window.addEventListener("keyup", (e) => keys.delete(e.code));
 window.addEventListener("blur", () => keys.clear());
 
 // keep the game going across a new version of the page, and save it when the page is left
-window.claude?.hot?.snapshot?.(() => (menu.mode === "title" ? {} : { player: player.snapshot(), slot: game.slot, seconds: game.seconds }));
+window.claude?.hot?.snapshot?.(() => (menu.mode === "title" ? {} : { player: player.snapshot(), slot: game.slot, seconds: game.seconds, story: campaign.s }));
 document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
 window.addEventListener("pagehide", () => save());
 window.addEventListener("pointerdown", () => window.focus());
@@ -330,13 +354,14 @@ function frame() {
   timer.update();
   const real = timer.getDelta(), dt = Math.min(0.05, real);
   time += dt;
-  const playing = !menu.mode && !hud.covering;
+  const playing = !menu.mode && !hud.covering, free = playing && !talk.active;
+  if (talk.active) keys.clear();
 
   sound.update(dt);
   battle.update(dt);
   if (!battle.active) {
     sound.setScene(musicFor());
-    player.update(dt, playing ? keys : NO_KEYS);
+    player.update(dt, free ? keys : NO_KEYS);
     if (!player.air) (player.footing ??= new THREE.Vector3()).copy(player.pos);
     for (const e of player.events) {
       if (e.type === "step") sound.step(e.surface);
@@ -344,8 +369,9 @@ function frame() {
       else if (e.type === "land") sound.land(e.surface, e.hard);
     }
     player.events.length = 0;
-    if (playing) checkEncounter(dt);
+    if (free) checkEncounter(dt);
   }
+  campaign.update(dt, playing && !battle.active);
   if (playing) {
     game.seconds += Math.min(1, real);
     game.sinceSave += Math.min(1, real);
@@ -369,7 +395,12 @@ function frame() {
       camTarget.set(castle.gate.x - Math.cos(camYaw) * aside, castle.gate.y + 2, castle.gate.z + Math.sin(camYaw) * aside);
     } else {
       if (camYaw !== YAW) { camYaw = YAW; camTarget.copy(player.pos); }
-      camTarget.lerp(new THREE.Vector3(player.pos.x, player.pos.y + 1, player.pos.z), Math.min(1, dt * 6));
+      // a conversation draws the camera in, with the speakers held above the words
+      const talkWith = talk.active && (campaign.focus ?? player.pos), low = talkWith ? 2.1 : 0;
+      const at = talkWith || player.pos;
+      camTarget.lerp(new THREE.Vector3(at.x + Math.sin(YAW) * low, player.pos.y + 1, at.z + Math.cos(YAW) * low), Math.min(1, dt * 6));
+      const want = talkWith ? camBase * TALK_ZOOM : camBase;
+      if (Math.abs(camDist - want) > 0.05) setCamDist(camDist + (want - camDist) * Math.min(1, dt * 5));
     }
   }
   const flat = Math.cos(pitch) * camDist;
@@ -407,7 +438,7 @@ function frame() {
 
 // handy in the console: __game.player.pos, __game.teleport(x, z)
 window.__game = {
-  menu, saves, session: game, save,
+  menu, saves, session: game, save, campaign, talk, doors,
   player, map, castle, forts, folk, gates, sound, scene, camera, renderer, fx, chunks, battle, stage, hud, flora, post,
   /** Start a fight now: __game.fight("wolf", "wolf") */
   fight(...kinds) {
@@ -428,6 +459,7 @@ window.__game = {
   },
 };
 
+campaign.begin(hot?.story ?? null);
 if (!hot?.player && !["x", "visit"].some((k) => params.has(k))) showTitle(true);
 document.getElementById("loading")?.remove();
 requestAnimationFrame(frame);

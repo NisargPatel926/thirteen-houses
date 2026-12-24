@@ -1,11 +1,13 @@
 // The interface while exploring, laid over the world in plain HTML: Kael's portrait with health and stamina
 // (top left), the name of the place (bottom left), a round map turned the way the camera looks (bottom right),
-// and two panels that open over the game: the map of the valley (M) and the controls (H). The title card and
+// what to do next (top right), and panels that open over the game: the map (M), the journal (J) and the controls (H). The title card and
 // the Esc menu are in menu.js.
 
 import { HOUSES, PLAYER, WORLD_W, WORLD_H, CAMERA } from "../config.js";
 import { sigilSvg, drawSigil } from "./sigils.js";
 import { REGIONS } from "../world/heightmap.js";
+import { CAST, COMPANIONS, GIFTS } from "../story/opening.js";
+import { goal, history } from "../game/story.js";
 
 const YAW = (CAMERA.yawDeg * Math.PI) / 180;
 const MINI_TILES = 46; // how far the round map reaches, in tiles
@@ -28,6 +30,8 @@ const CONTROLS = `
       ${row(ARROWS, "Walk")}
       ${row(key("Space"), "Sprint", "Hold while walking. Uses stamina")}
       ${row(key("Z"), "Jump", "Clears ledges and low walls")}
+      ${row(key("E"), "Talk", "To whoever is close by")}
+      ${row(key("J"), "Journal", "Your task, the story and the people")}
       ${row(key("M"), "Map of the valley")}
       ${row(key("N"), "Sound", `<span class="mute"></span>`)}
       ${row(key("Esc"), "Menu", "Save, load or quit")}
@@ -56,35 +60,42 @@ export class Hud {
 
     this.status = el("status", `
       <div class="portrait"><img src="models/portraits/kael.webp" alt=""></div>
-      <div class="who"><strong>${PLAYER.name}</strong><span class="level"></span></div>
+      <div class="who"><strong>${PLAYER.name}</strong><span><span class="level"></span> · <span class="from">House Mars</span></span></div>
       <div class="bars">
         <div class="bar health" role="img" aria-label="Health"><i></i><b></b></div><output class="hp"></output>
         <div class="bar stamina" role="img" aria-label="Stamina"><b></b></div>
       </div>`);
     this.placeEl = el("place", `<h1></h1><p></p>`);
     this.corner = el("corner", `<canvas class="mini" aria-label="Map around Kael"></canvas>
-      <div class="chips"><button data-open="map">${key("M")}Map</button><button data-open="help">${key("H")}Controls</button><button data-open="menu">${key("Esc")}Menu</button></div>`);
+      <div class="chips"><button data-open="map">${key("M")}Map</button><button data-open="journal">${key("J")}Journal</button><button data-open="help">${key("H")}Controls</button><button data-open="menu">${key("Esc")}Menu</button></div>`);
     this.mapEl = el("sheet map", `<header><h2>The Proving</h2><p>Valles Marineris</p><button class="close" aria-label="Close map">${key("Esc")}</button></header>
       <div class="valley"><img src="models/map.webp" alt="Map of the valley">
         ${HOUSES.map((h) => `<div class="hall${h.player ? " home" : ""}" style="left:${h.u * 100}%;top:${h.v * 100}%;--house:${h.color};--dark:${h.dark}"><span>${sigilSvg(h.sigil)}</span><em>${h.name}</em></div>`).join("")}
         <div class="you"><svg viewBox="0 0 24 24"><path d="M12 2L20 21L12 16.5L4 21Z"/></svg></div>
+        <div class="pin"></div>
       </div>`);
     this.helpEl = el("sheet help", CONTROLS);
+    this.journalEl = el("sheet journal");
+    this.goalEl = el("goal");
+    this.goalEl.setAttribute("role", "status");
+    this.promptEl = el("prompt", `<button>${key("E")}<span></span></button>`);
+    this.pins = []; // where the story wants Kael: [{ x, z }]
     this.start = el("start", "Click to play");
     this.noteEl = el("note");
     this.noteEl.setAttribute("role", "status");
     this.fade = el("fade");
-    root.append(this.status, this.placeEl, this.corner, this.start, this.mapEl, this.helpEl, this.noteEl, this.fade);
+    root.append(this.status, this.placeEl, this.goalEl, this.corner, this.promptEl, this.start, this.mapEl, this.journalEl, this.helpEl, this.noteEl, this.fade);
 
     const $ = (e, q) => e.querySelector(q);
     this.$ = {
       level: $(this.status, ".level"), hp: $(this.status, ".health b"), ghost: $(this.status, ".health i"), hpN: $(this.status, ".hp"),
       st: $(this.status, ".stamina b"), stBar: $(this.status, ".stamina"), healthBar: $(this.status, ".health"),
-      title: $(this.placeEl, "h1"), sub: $(this.placeEl, "p"), mini: $(this.corner, "canvas"), you: $(this.mapEl, ".you"),
+      title: $(this.placeEl, "h1"), sub: $(this.placeEl, "p"), mini: $(this.corner, "canvas"), you: $(this.mapEl, ".you"), pin: $(this.mapEl, ".pin"),
       mute: $(this.helpEl, ".mute"), portrait: $(this.status, ".portrait"),
     };
     root.addEventListener("click", (e) => {
       const open = e.target.closest("[data-open]");
+      if (e.target.closest(".prompt")) this.actions.speak();
       if (open?.dataset.open === "menu") this.actions.menu();
       else if (open) this.toggle(open.dataset.open);
       else if (e.target.closest(".close")) this.toggle(null);
@@ -110,7 +121,38 @@ export class Hud {
     this.panel = name === this.panel ? null : name;
     this.mapEl.classList.toggle("open", this.panel === "map");
     this.helpEl.classList.toggle("open", this.panel === "help");
+    this.journalEl.classList.toggle("open", this.panel === "journal");
     this.actions.opened?.(this.panel);
+  }
+
+  /** The story has moved: the task in the corner and the journal follow. */
+  setStory(s) {
+    const g = s && goal(s);
+    const count = g?.of ? `<b>${g.done} of ${g.of}</b>` : "";
+    this.goalEl.innerHTML = g ? `<h2>${g.title}</h2><p>${g.text} ${count}</p>` : "";
+    this.status.querySelector(".from").textContent = s && (s.stage === "doors" || s.stage === "passage") ? "Ostia Sicca" : "House Mars";
+    const past = s ? history(s) : [], gifts = s ? [...new Set(s.gifts)] : [];
+    const all = (id) => s.gifts.filter((x) => x === id).length;
+    this.journalEl.innerHTML = `
+      <header><h2>Journal</h2><button class="close" aria-label="Close journal">${key("Esc")}</button></header>
+      <div class="columns">
+        <section><h3>Now</h3>
+          <p class="now">${g ? `${g.text} ${count}` : s ? "The valley is yours to explore. The next part of the story isn't written yet." : "No story here."}</p>
+          ${past.length ? `<h3>So far</h3><ul class="past">${past.map((t) => `<li>${t}</li>`).join("")}</ul>` : ""}
+          ${gifts.length ? `<h3>From the doors</h3><ul class="gifts">${gifts.map((x) => `<li><strong>${GIFTS[x].name}${all(x) > 1 ? ` x${all(x)}` : ""}</strong> ${GIFTS[x].note}</li>`).join("")}</ul>` : ""}
+        </section>
+        <section><h3>House Mars</h3><ul class="people">${COMPANIONS.map((c) => {
+          const met = s?.met.includes(c), n = s?.trust[c] ?? 0;
+          return `<li class="${met ? "" : "unmet"}"><img src="models/portraits/${CAST[c].portrait}.webp" alt=""><div><strong>${met ? CAST[c].name : "Not met yet"}</strong>
+            ${met ? `<small>${CAST[c].role}</small><span class="trust" role="img" aria-label="Trust ${n} of 5">${"<i class='on'></i>".repeat(n)}${"<i></i>".repeat(5 - n)}</span>` : ""}</div></li>`;
+        }).join("")}</ul></section>
+      </div>`;
+  }
+
+  /** Offer to talk ("Talk to Tullia"), or stop offering. */
+  prompt(text) {
+    if (text) this.promptEl.querySelector("span").textContent = text;
+    this.promptEl.classList.toggle("on", !!text);
   }
 
   /** Go dark, do something out of sight, and come back. */
@@ -157,7 +199,7 @@ export class Hud {
     this.put("low", hp < 0.3, (v) => $.healthBar.classList.toggle("low", v));
     this.put("st", (st * 100).toFixed(1), (v) => ($.st.style.width = v + "%"));
     this.put("tired", player.exhausted, (v) => $.stBar.classList.toggle("tired", v));
-    this.put("level", player.level, (v) => ($.level.textContent = `Level ${v} · House Mars`));
+    this.put("level", player.level, (v) => ($.level.textContent = `Level ${v}`));
     this.put("xp", Math.round((100 * player.xp) / player.xpNeeded), (v) => $.portrait.style.setProperty("--xp", v + "%"));
     this.put("mute", this.actions.muted(), (v) => ($.mute.textContent = v ? "Now off" : "Now on"));
     this.put("focus", document.hasFocus(), (v) => this.start.classList.toggle("on", !v));
@@ -177,7 +219,15 @@ export class Hud {
       $.you.style.left = (player.pos.x / WORLD_W) * 100 + "%";
       $.you.style.top = (player.pos.z / WORLD_H) * 100 + "%";
       $.you.style.rotate = Math.PI - player.heading + "rad";
+      const pin = this.nearestPin(player);
+      $.pin.hidden = !pin;
+      if (pin) { $.pin.style.left = (pin.x / WORLD_W) * 100 + "%"; $.pin.style.top = (pin.z / WORLD_H) * 100 + "%"; }
     }
+  }
+
+  nearestPin(player) {
+    const d = (p) => Math.hypot(p.x - player.pos.x, p.z - player.pos.z);
+    return this.pins.reduce((a, p) => (!a || d(p) < d(a) ? p : a), null);
   }
 
   drawMini(player) {
@@ -205,6 +255,20 @@ export class Hud {
       g.drawImage(this.crests[i], R + x - s / 2, R + y - s / 2, s, s);
       g.globalAlpha = 1;
     });
+    // where the story points, held at the edge when it is farther off
+    const pin = this.nearestPin(player);
+    if (pin) {
+      const dx = (pin.x - player.pos.x) * k, dz = (pin.z - player.pos.z) * k;
+      let x = dx * cs - dz * sn, y = dx * sn + dz * cs;
+      const d = Math.hypot(x, y), far = R * 0.86, r = 5.5 * dpr;
+      if (d > far) { x *= far / d; y *= far / d; }
+      if (d > R * 0.14) {
+        g.beginPath();
+        g.moveTo(R + x, R + y - r); g.lineTo(R + x + r, R + y); g.lineTo(R + x, R + y + r); g.lineTo(R + x - r, R + y); g.closePath();
+        g.lineJoin = "round"; g.lineWidth = 3 * dpr; g.strokeStyle = "#5a3410"; g.stroke();
+        g.fillStyle = "#ffd56a"; g.fill();
+      }
+    }
     g.save();
     g.translate(R, R);
     g.rotate(Math.PI - player.heading + YAW);

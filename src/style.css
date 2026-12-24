@@ -34,7 +34,7 @@ kbd { display: inline-grid; place-items: center; box-sizing: border-box; min-wid
 .portrait img { width: 100%; height: 100%; border-radius: 50%; background: radial-gradient(circle at 40% 30%, #b98563, #55302a); }
 .who { align-self: end; display: flex; align-items: baseline; gap: .65em; white-space: nowrap; }
 .who strong { font-size: 1.42em; font-weight: 800; }
-.who span { font-size: .82em; opacity: .92; }
+.who > span { font-size: .82em; opacity: .92; }
 .bars { align-self: start; display: grid; grid-template-columns: 1fr auto; gap: .34em .55em; align-items: center; padding-top: .3em; }
 .bars output { font-size: .82em; font-weight: 800; font-variant-numeric: tabular-nums; min-width: 2em; }
 .bars .stamina { height: .34em; margin-right: 22%; }
@@ -82,13 +82,61 @@ kbd { display: inline-grid; place-items: center; box-sizing: border-box; min-wid
 .you svg { display: block; fill: #fff; stroke: #c8323a; stroke-width: 2.4; stroke-linejoin: round; animation: beat 1s infinite alternate ease-in-out; }
 @keyframes beat { to { scale: 1.18; } }
 
+.pin { position: absolute; width: 1.1em; height: 1.1em; margin: -.55em; rotate: 45deg; background: #ffd56a; border: .18em solid #5a3410; border-radius: .2em; box-sizing: border-box; animation: beat .8s infinite alternate ease-in-out; }
+.pin[hidden] { display: none; }
+.journal { width: min(50em, 94vw); height: fit-content; max-height: 94vh; overflow: auto; padding: 1.6em 2em 1.8em; }
+.journal h3 { font-size: 1em; font-weight: 700; color: #ffd792; margin: 1.2em 0 .5em; }
+.journal section > h3:first-child { margin-top: 0; }
+.journal .now { font-size: 1.15em; font-weight: 700; }
+.journal ul { list-style: none; display: grid; gap: .55em; }
+.past li { font-weight: 500; color: #e6dcd4; }
+.gifts li { font-weight: 500; }
+.people li { display: flex; align-items: center; gap: .9em; }
+.people img { width: 3.5em; height: 3.5em; border-radius: 50%; background: radial-gradient(circle at 40% 30%, #b98563, #55302a); }
+.unmet img { filter: brightness(0); opacity: .45; } .unmet strong { opacity: .6; }
+.people strong, .people small { display: block; line-height: 1.25; }
+.people small { font-weight: 500; color: #d9cdc4; }
+.trust { display: flex; gap: .25em; margin-top: .3em; }
+.trust i { width: .75em; height: .75em; border-radius: 50%; background: rgb(255 255 255 / .2); }
+.trust .on { background: var(--health); }
+
 .start { position: absolute; left: 50%; top: 66%; translate: -50% 0; padding: .55em 1.5em; font-size: 1.2em; font-weight: 800; background: var(--glass); backdrop-filter: blur(12px); border-radius: 3em; opacity: 0; transition: opacity .25s; }
 .start.on { opacity: 1; }
 .fade, .black { position: absolute; inset: 0; background: #120c0a; }
 .fade { transition: opacity 1.3s .1s ease-in-out; }
 .fade.gone { opacity: 0; }
 .fighting .place, .fighting .corner { display: none; }
-.titled .status, .titled .place, .titled .corner, .titled .start { display: none; }
+.titled .status, .titled .place, .titled .corner, .titled .start, .titled .goal, .titled .prompt, .fighting .goal, .fighting .prompt { display: none; }
+
+/* what to do next (top right), and the offer to talk */
+.goal { position: absolute; right: 1.7em; top: 1.6em; max-width: 17em; text-align: right; }
+.goal h2 { font-size: 1.15em; font-weight: 800; }
+.goal p { font-size: .95em; font-weight: 700; margin-top: .1em; }
+.goal b, .now b { color: #ffd56a; font-weight: 800; white-space: nowrap; }
+.prompt { position: absolute; left: 50%; bottom: 17%; translate: -50% 0; opacity: 0; visibility: hidden; transition: opacity .15s; }
+.prompt.on { opacity: 1; visibility: visible; }
+.prompt button { display: flex; align-items: center; gap: .6em; padding: .5em 1.1em .55em .7em; font-weight: 800; background: var(--glass); backdrop-filter: blur(12px); border-radius: 3em; text-shadow: none; white-space: nowrap; }
+.prompt kbd { background: #ffd56a; }
+
+/* a conversation */
+.talking .place, .talking .corner, .talking .goal { opacity: 0; }
+.place, .corner, .goal { transition: opacity .2s; }
+.talk { position: absolute; left: 50%; bottom: 1.8em; translate: -50% 0; box-sizing: border-box; display: none; align-items: center; gap: 1.4em; width: min(46em, 94vw); min-height: 9.6em; padding: 1.3em 2em 1.3em 1.4em; background: var(--glass); backdrop-filter: blur(18px) saturate(1.2); border-radius: 1.5em; box-shadow: 0 1.2em 4em rgb(20 8 4 / .5); text-shadow: none; pointer-events: auto; cursor: pointer; animation: arrive .3s cubic-bezier(.2, .9, .3, 1.1); }
+.talk.open { display: flex; }
+.face { flex: none; align-self: start; width: 6.8em; height: 6.8em; border-radius: 50%; overflow: hidden; border: .2em solid #fff; box-sizing: border-box; background: radial-gradient(circle at 40% 30%, #b98563, #55302a); }
+.face img { width: 100%; height: 100%; display: block; }
+.face.crest { display: grid; place-items: center; background: var(--house); }
+.face.crest svg { width: 58%; }
+.words { flex: 1; min-width: 0; }
+.words h3 { font-size: 1em; font-weight: 800; color: #ffd792; }
+.words p { font-size: 1.2em; font-weight: 600; line-height: 1.42; margin-top: .2em; text-wrap: pretty; }
+.narrator { justify-content: center; text-align: center; }
+.narrator .words { flex: 0 1 34em; }
+.words p:empty { display: none; }
+.choices { display: grid; gap: .3em; }
+.choices button { padding: .5em .9em; border-radius: .7em; text-align: left; font-size: 1.12em; font-weight: 700; }
+.choices .sel { background: #fffaf2; color: #2b211d; }
+.more { position: absolute; right: 1.5em; bottom: 1.1em; width: .8em; height: .5em; background: #ffd792; clip-path: polygon(0 0, 100% 0, 50% 100%); animation: bob .5s infinite alternate ease-in-out; }
 .note { position: absolute; top: 1.6em; left: 50%; translate: -50% 0; max-width: 80vw; padding: .5em 1.3em; font-weight: 800; background: var(--glass); backdrop-filter: blur(12px); border-radius: 3em; text-shadow: none; opacity: 0; }
 #loading { position: absolute; inset: 0; display: grid; place-items: center; color: #e6dcd4; background: #120c0a; font: 700 var(--u)/1.3 "Nunito Variable", system-ui, sans-serif; }
 
@@ -164,6 +212,8 @@ kbd { display: inline-grid; place-items: center; box-sizing: border-box; min-wid
   .corner { flex-direction: column; align-items: end; gap: .8em; }
   .mini { order: 0; width: 7em; height: 7em; }
   .place h1 { font-size: 1.8em; }
+  .goal { top: 7.6em; right: auto; left: 1.7em; text-align: left; }
+  .talk { padding: 1em 1.2em; gap: 1em; } .face { width: 4.4em; height: 4.4em; } .words p { font-size: 1.08em; }
   .menu.title { background: rgb(24 12 8 / .55); padding: 1.4em; }
   .menu header { gap: .8em; } .menu header span { width: 3.6em; height: 3.6em; }
   .order { top: 7.4em; } .message { top: 6.6em; font-size: 1.3em; }

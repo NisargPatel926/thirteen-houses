@@ -155,7 +155,8 @@ const FINAL = /* glsl */ `
     col = col / (1.0 + col * 0.2) * 1.1;
     col = pow(max(col, 0.0), vec3(1.0 / 2.2));
     // the diorama grade: contrast, rich colour, the region's tints in the shadows and the lights
-    col = mix(col, col * col * (3.0 - 2.0 * col), 0.5);
+    vec3 s = min(col, 1.0); // the curve turns back down past 1: a bright flame's red would sink below its green
+    col = mix(col, s * s * (3.0 - 2.0 * s) + (col - s), 0.5);
     float luma = dot(col, vec3(0.299, 0.587, 0.114));
     col = mix(vec3(luma), col, gSat);
     col *= mix(gLow, gHigh, smoothstep(0.1, 0.75, luma));

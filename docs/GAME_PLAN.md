@@ -1,6 +1,6 @@
 # Thirteen Houses: The Culling. Campaign plan
 
-Status: draft for review. The title card and save slots are built; the rest is not. Numbers are starting points for tuning.
+Status: draft for review. Built so far: the title card, save slots, and the opening up to the first hunt. Numbers are starting points for tuning.
 
 An original story and cast, set in the valley the game already has. It covers: a sorting, House Mars as a
 found family, an ally in House Minerva, a rival who plays the same game better than you, overseers who
@@ -188,7 +188,7 @@ Level cap 30. Each level raises stats and gives one point for one of three paths
 | **Wall** (defend) | Brace: guard an ally | Counter | Hold the Line: nobody falls this turn |
 | **Wing** (move) | Vault: dodge, then strike | Skim Cut: hit a whole row | Skyfall: leap and break guard |
 
-Weapon types: sickle (Kael starts with it), sword, spear, hammer, bow, arc-glove. Each has two moves learned by
+Weapon types: adze (Kael starts with it), sword, spear, hammer, bow, arc-glove. Each has two moves learned by
 using it, and four tiers: found, forged, house-made, relic. Every house has one relic.
 
 Beasts alone won't reach level 30 on the present XP curve. Quests, sieges and discoveries carry most of it.
@@ -280,11 +280,13 @@ building the rest.
 - **Speed.** Armies are shown as up to about 20 figures near Kael. Speed on real graphics cards is still
   unmeasured and must be measured in milestone 1.
 
-## 7. Decisions still open
+## 7. Decisions
 
-1. **House**: always Mars (recommended, since it has the finished castle and the cast), or play as any of thirteen?
-2. **Fights**: keep turn-based with a party (recommended), or real-time action?
-3. **Pressure**: rivals can conquer each other but can't end your campaign (recommended), or can you truly lose?
-4. **Tone**: people yield, few story deaths (recommended), or harsher?
-5. **Romance**: optional with some companions and Hesper, or friendship only?
-6. **Length**: about 12 to 15 hours (recommended), or a tighter 5 to 6 with six full houses and six simpler ones?
+Going ahead with these unless changed; each can still be revisited:
+
+1. **House**: Kael always joins Mars.
+2. **Fights**: turn-based, with a party.
+3. **Pressure**: rivals can conquer each other but can't end the campaign.
+4. **Tone**: people yield, few story deaths.
+5. **Romance**: friendship only for now.
+6. **Length**: about 12 to 15 hours.
