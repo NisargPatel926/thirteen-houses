@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { W, H, SEA, OX, OZ, S } from "./plan.js";
 import { T, B } from "../world/heightmap.js";
 import { hash2, valueNoise } from "../util/rng.js";
+import { CANOPY, GROWTH } from "./sizes.js";
 import { ENV, ENV_GLSL, useEnv } from "./env.js";
 
 const CELL = 32, CW = Math.ceil(W / CELL), CH = Math.ceil(H / CELL);
@@ -87,7 +88,7 @@ function plant({ geo, name, sway, shadow }, atlas) {
 }
 
 export class Forest {
-  /** extra: trees planted by hand [kind, x, z, scale]; busy(x, z): is something built there. */
+  /** extra: trees planted by hand [kind, x, z, scale]; busy(x, z, r): is something built within r. */
   constructor({ land, kit, scene, renderer, extra, busy }) {
     this.land = land;
     this.busy = busy;
@@ -134,10 +135,10 @@ export class Forest {
       const k = j * W + i, f = land.forest[k];
       if (!f || near[k] || hash2(i, j, 1) > (f / 255) * 0.34) continue;
       const x = i + hash2(i, j, 2) * 0.8 - 0.4, z = j + hash2(i, j, 3) * 0.8 - 0.4;
-      if (this.busy(x, z)) continue;
-      const y = land.heightAt(x, z), kind = this.kindAt(x, z, y, hash2(i, j, 4)), bushy = kind === "bush";
+      const y = land.heightAt(x, z), kind = this.kindAt(x, z, y, hash2(i, j, 4)), bushy = kind === "bush", size = (1.12 + hash2(i, j, 5) * 0.62) * (y > 60 ? 0.85 : 1) * (kind === "gold" || kind === "autumn" ? 1.35 : 1);
+      if (this.busy(x, z, Math.max(1.7, CANOPY[kind] * size * 0.95))) continue;
       if (land.wl[k] > y || y < SEA + 0.4) continue;
-      add(kind, x, z, y - 0.12, (1.12 + hash2(i, j, 5) * 0.62) * (y > 60 ? 0.85 : 1) * (kind === "gold" || kind === "autumn" ? 1.35 : 1));
+      add(kind, x, z, y - 0.12, size);
       const r = bushy ? 1 : 2;
       for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) if (a * a + b * b <= r * r + 1) near[k + b * W + a] = 1;
     }
@@ -218,7 +219,7 @@ export class Forest {
     const key = cj * CW + ci, had = this.growth.get(key);
     if (had) return had;
     const { land } = this, out = [];
-    const put = (kind, x, z, s, y = land.heightAt(x, z)) => { const l = this.smallOf[kind]; out.push(l[Math.floor(hash2(x * 31, z * 37, 41) * l.length)], x, y, z, s, hash2(x * 97, z * 89, 17) * 6.283); };
+    const put = (kind, x, z, s, y = land.heightAt(x, z)) => { if (this.busy(x, z, GROWTH[kind] * s > 0.7 ? Math.max(1.7, GROWTH[kind] * s) : 0.4)) return; const l = this.smallOf[kind]; out.push(l[Math.floor(hash2(x * 31, z * 37, 41) * l.length)], x, y, z, s, hash2(x * 97, z * 89, 17) * 6.283); };
     for (let j = cj * CELL; j < Math.min(H - 2, (cj + 1) * CELL); j++) for (let i = ci * CELL; i < Math.min(W - 2, (ci + 1) * CELL); i++) {
       const k = j * W + i, y = land.h[k], t = land.ground[k] & 15, b = land.ground[k] >> 4;
       if (y < SEA - 0.3 || land.paveD[k] > 60) continue;
@@ -227,7 +228,6 @@ export class Forest {
       const slope = land.slopeAt(i, j), level = land.wl[k] > -50 ? land.wl[k] : SEA;
       if (Math.abs(y - level) < 0.55 && level > -50) { if (r < 0.42) put("rock" + st, x, z, 0.6 + r2 * 0.9, y - 0.05); else if (r < 0.6 && y > level && !cold && b !== B.DESERT) put(r3 < 0.5 ? "brush_green" : "tuft", x, z, 0.9 + r2 * 0.4); continue; }
       if (y < level) continue;
-      if (this.busy(x, z)) continue;
       if (slope > 0.8) { if (r < 0.05 + slope * 0.03) put("crag" + st, x, z, 0.8 + Math.min(2.2, slope * 0.8) * (0.5 + r3 * 0.8), land.heightAt(x, z) - 0.6); else if (r < 0.12) put("rock" + st, x, z, 0.9 + r2 * 1.2); continue; }
       if (land.roadD[k] < 80) continue;
       if (r3 < 0.007) put(r2 < 0.5 ? "rock" + st : "cairn" + (st === "Snow" ? "" : ""), x, z, 0.9 + r2 * 0.6);

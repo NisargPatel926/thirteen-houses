@@ -32,11 +32,17 @@ export async function loadLand(url, onProgress = () => {}) {
   };
   const h = dec(plane(0), plane(1), (v) => v / 100 - 20), wl = dec(plane(2), plane(3), (v) => (v ? v / 100 - 20 : -99));
   const land = {
-    h, wl, ground: plane(4), forest: plane(5), flow: plane(6), roadD: plane(7), paveD: plane(8), lava: plane(9),
+    h, wl, ground: plane(4), forest: plane(5), flow: plane(6), roadD: plane(7), paveD: plane(8), lava: plane(9), room: plane(10),
     heightAt(x, z) {
       x = Math.min(W - 1.001, Math.max(0, x)); z = Math.min(H - 1.001, Math.max(0, z));
       const i = Math.floor(x), j = Math.floor(z), u = x - i, v = z - j, k = j * W + i;
       return (h[k] * (1 - u) + h[k + 1] * u) * (1 - v) + (h[k + W] * (1 - u) + h[k + W + 1] * u) * v;
+    },
+    /** How far off the nearest built thing is, up to about six tiles. */
+    roomAt(x, z) {
+      x = Math.min(W - 1.001, Math.max(0, x)); z = Math.min(H - 1.001, Math.max(0, z));
+      const i = Math.floor(x), j = Math.floor(z), u = x - i, v = z - j, k = j * W + i, r = this.room;
+      return ((r[k] * (1 - u) + r[k + 1] * u) * (1 - v) + (r[k + W] * (1 - u) + r[k + W + 1] * u) * v) / 40;
     },
     slopeAt(x, z) { return Math.hypot(this.heightAt(x + 1, z) - this.heightAt(x - 1, z), this.heightAt(x, z + 1) - this.heightAt(x, z - 1)) / 2; },
     /** The surface you would stand or float on. */

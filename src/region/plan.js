@@ -124,7 +124,7 @@ export const ROADS = [
   { pts: [[658, 604], [648, 625], [646, 660], [652, 694], [682, 702], [700, 730], [712, 752], [734, 754], [770, 752], [800, 742], [826, 734]] },
   { pts: [[896, 700], [920, 702], [944, 700], [956, 696]] }, { pts: [[1000, 676], [1020, 666], [1046, 660], [1090, 659], [1112, 668], [1130, 672]] },
   { pts: [[988, 600], [1004, 590], [1012, 576]] }, { pts: [[991, 634], [984, 630], [978, 628]] },
-  { pts: [[862, 270], [864, 236], [866, 214], [862, 198]] }, { pts: [[884, 184], [908, 180], [934, 178], [955, 170], [980, 184], [1008, 182], [1014, 205], [1012, 232], [1020, 256], [1022, 276], [1038, 292]] },
+  { pts: [[862, 270], [864, 257], [876, 252], [884, 240], [883, 226], [872, 216], [862, 206]] }, { pts: [[867, 256], [865, 246.5]] }, { pts: [[884, 184], [908, 180], [934, 178], [955, 170], [980, 184], [1008, 182], [1014, 205], [1012, 232], [1020, 256], [1022, 276], [1038, 292]] },
   { pts: [[866, 164], [876, 152], [894, 118], [908, 108], [906, 92]] },
   { pts: [[1108, 424], [1132, 426], [1152, 408], [1160, 376], [1184, 352], [1196, 330], [1190, 298], [1178, 220], [1166, 160], [1153, 106], [1146, 88]] },
   { pts: [[534, 818], [540, 846], [520, 852]] },
@@ -155,8 +155,8 @@ export const TOWNS = [
   {
     id: "canalave", name: "Canalave", full: "Canalave City", sub: "Ships ride the canal to the sea", box: [120, 556, 180, 640], grow: 1.3, level: 3.6, music: "castle",
     canal: { w: 7.5, pts: [[148, 545], [149, 632]] },
-    streets: [[2.2, [134, 560], [135, 636]], [2.2, [163, 560], [163, 636]], [1.8, [122, 590], [135, 590]], [1.8, [163, 590], [178, 590]], [1.8, [122, 616], [180, 616]], [2, [163, 628], [180, 628]]], squares: [[163, 612, 5]],
-    marks: [["canalBridge", 149, 574, 0, 4], ["canalBridge", 149, 612, 0, 4], ["beacon", 137, 554, 0, 4], ["beacon", 161, 554, 0, 4], ["library", 172, 566, 0, 8]],
+    streets: [[2.2, [134, 560], [135, 636]], [2.2, [163, 560], [163, 636]], [1.8, [122, 590], [178, 590]], [1.8, [122, 616], [180, 616]], [2, [163, 628], [180, 628]]], squares: [[163, 612, 5]],
+    marks: [["canalBridge", 149, 590, 0, 4], ["canalBridge", 149, 616, 0, 4], ["beacon", 137, 554, 0, 4], ["beacon", 161, 554, 0, 4], ["library", 172, 566, 0, 8]],
     style: { floor: ["pave", 0.95], roofs: ["#3f78b8", "#5a94c8", "#b8743c", "#c88a48"], walls: ["#f6f4f0", "#e6eaf0", "#dfe4ea"], tall: 3, dense: 0.86, pave: "pave", yards: 0.1, domes: 0.12, mix: { hip: 0.4, arch: 0.2, row: 0.25, gable: 0.15 } },
   },
   {
@@ -188,8 +188,8 @@ export const TOWNS = [
   },
   {
     id: "hearthome", yaw: 28, name: "Hearthome", full: "Hearthome City", sub: "All roads meet at the great dome", box: [648, 512, 734, 600], grow: 1.28, level: 12, music: "castle",
-    streets: [[3, [706, 530], [706, 598]], [2.4, [634, 578], [740, 582]], [2.2, [676, 548], [734, 548]], [2, [656, 530], [676, 548]], [2, [656, 530], [656, 578]], [2, [676, 548], [678, 596]], [2, [690, 564], [734, 564]], [1.8, [656, 562], [690, 562]], [1.8, [724, 530], [726, 580]], [1.8, [706, 530], [724, 530]]], squares: [[706, 548, 9], [678, 580, 5]],
-    marks: [["gatelodge", 706, 603, 0, 5], ["gatelodge", 741, 581, 90, 5], ["gatelodge", 640, 578, 90, 5], ["dome", 688, 527, 0, 16], ["fountain", 706, 548, 0, 5], ["cathedral", 718, 520, 0, 10], ["garden", 640, 546, 0, 9]],
+    streets: [[3, [706, 530], [706, 598]], [2.4, [643, 578], [740, 582]], [2.2, [676, 548], [734, 548]], [2, [656, 530], [676, 548]], [2, [656, 530], [656, 578]], [2, [676, 548], [678, 596]], [2, [690, 564], [734, 564]], [1.8, [656, 562], [690, 562]], [1.8, [724, 530], [726, 580]], [1.8, [706, 530], [724, 530]]], squares: [[706, 548, 9], [678, 580, 5]],
+    marks: [["gatelodge", 706, 603, 0, 5], ["gatelodge", 741, 581, 90, 5], ["gatelodge", 646, 578, 90, 5], ["dome", 688, 527, 0, 16], ["fountain", 706, 548, 0, 5], ["cathedral", 718, 520, 0, 10], ["garden", 640, 546, 0, 9]],
     style: { floor: ["pave", 0.72], roofs: ["#b8602e", "#8a4a34", "#c8683a", "#6a4238", "#5a9a5c", "#a8743e"], walls: ["#f0e6d8", "#e6d8c4", "#d8ccc4"], tall: 3, dense: 0.82, pave: "pave", yards: 0.3, mix: { hip: 0.38, arch: 0.2, gable: 0.27, row: 0.15 } },
   },
   {
@@ -213,7 +213,7 @@ export const TOWNS = [
   {
     id: "sunyshore", name: "Sunyshore", full: "Sunyshore City", sub: "First light in all the land", box: [1132, 604, 1220, 698], grow: 1.1, level: 7, music: "castle",
     streets: [[2.4, [1130, 672], [1204, 672]], [2.2, [1180, 612], [1190, 672]], [2, [1140, 648], [1196, 648]], [2, [1146, 612], [1146, 672]], [1.8, [1146, 614], [1182, 614]], [1.8, [1168, 648], [1168, 690]]], squares: [[1168, 660, 7], [1204, 672, 6]],
-    marks: [["lighthouse", 1212, 672, 0, 9], ["skywalk", 1172, 640, 0, 0], ["sunmirrors", 1158, 632, 0, 9], ["hall", 1156, 660, 0, 8, { roof: "#4a78b0" }], ["pier", 1186, 704, 180, 3], ["pier", 1226, 622, 90, 3]],
+    marks: [["lighthouse", 1212, 672, 0, 9], ["skywalk", 1172, 640, 0, 0, { way: [[1180, 648], [1146, 648], [1146, 672], [1146, 678]] }], ["sunmirrors", 1158, 632, 0, 9], ["hall", 1156, 660, 0, 8, { roof: "#4a78b0" }], ["pier", 1186, 704, 180, 3], ["pier", 1226, 622, 90, 3]],
     style: { floor: ["pave", 0.75], roofs: ["#3f78b0", "#c8683c", "#4a88c0", "#5a6070"], walls: ["#f2ece0", "#e4dcd0", "#b8705a", "#d8d4d0"], tall: 3, dense: 0.8, pave: "pave", yards: 0.15, mix: { row: 0.3, hip: 0.3, tower: 0.2, arch: 0.2 } },
   },
   {
@@ -259,7 +259,7 @@ export const SITES = [
   { id: "paradise", name: "Flower Paradise", sub: "Flowers at the end of the sand", at: [1145, 80], view: 60, level: 3.4, r: 15, mark: ["starmeadow", 1145, 80, 0], music: "field" },
   { id: "iron", name: "Iron Island", sub: "Worked out, mostly", at: [277, 344], view: 90, level: 8, r: 8, mark: ["ironmine", 268, 350, 0], music: "ash" },
   { id: "fullmoon", name: "Fullmoon Island", sub: "One pool, no path", at: [228, 125], view: 70, level: 7, r: 9, mark: ["moonpool", 228, 125, 0], music: "cold" },
-  { id: "battletower", name: "Battle Tower", sub: "A hundred floors of argument", at: [865, 220], view: 90, level: 9, r: 21, mark: ["proving", 865, 218, 0], music: "castle" },
+  { id: "battletower", name: "Battle Tower", sub: "A hundred floors of argument", at: [865, 233], view: 90, level: 9, r: 21, mark: ["proving", 865, 232, 0], music: "castle" },
   { id: "battlepark", name: "Battle Park", sub: "Terraces, moats and dares", at: [830, 226], view: 90, level: 9, rect: [806, 196, 846, 258], mark: ["battlepark", 826, 227, 0], music: "castle" },
   { id: "route228", name: "Route 228", sub: "Sand between two walls", at: [1016, 226], view: 110, music: "desert", tilt: 36 },
   { id: "route226", name: "Route 226", sub: "Hot water, cold air", at: [965, 134], view: 60, level: 13.4, r: 14, mark: ["baths", 965, 134, 0], music: "cold" },

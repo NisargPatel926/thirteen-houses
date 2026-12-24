@@ -82,9 +82,12 @@ export const LANDMARKS = {
     b.drum(0, 8.6, 0, 1.1, 0.9, 1, M.lamp, "#fff0b0", { seg: 12 }); f.door(0, 0.4, 5.75, 0, { w: 2.2, h: 2.8, hex: "#2f6aa8" });
   },
   // a flat-topped lodge the road runs through, roofed in violet glass
-  gatelodge(b, f) {
-    for (const s of [1, -1]) { b.box(s * 3.4, -0.8, 0, 2.4, 4.8, 6, M.stone, "#b88a78"); b.window(s * 3.4, 2, 3, 0, { w: 1, h: 1.4, trim: "#e8dcd4", fine: f, seed: 10 }); b.window(s * 3.4, 2, -3, Math.PI, { w: 1, h: 1.4, trim: "#e8dcd4", fine: f, seed: 10 }); }
-    b.box(0, 4, 0, 10, 1.1, 6.8, M.plain, "#d8c4b8", { under: true }); b.box(0, 5.1, 0, 8.8, 0.4, 5.6, M.plain, "#5a5a9a"); for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) b.quad([-4.1 + i * 2.1, 5.56, 0.2 + j * 2.6 - 0.2], [-2.2 + i * 2.1, 5.56, 0.2 + j * 2.6 - 0.2], [-2.2 + i * 2.1, 5.56, -2.4 + j * 2.6], [-4.1 + i * 2.1, 5.56, -2.4 + j * 2.6], M.plain, "#7a7ac8"); b.box(0, 3.2, 3.1, 1, 0.5, 0.3, M.lamp, "#ffd890"); b.lamp(0, 2, 3.6, 8); b.lamp(0, 2, -3.6, 8);
+  gatelodge(b, f, c, { gap = 2.4 } = {}) { // two lodges and the roof between them, as wide as the street it bridges
+    const x = gap + 1.2, W = gap * 2 + 5.2, n = Math.max(3, Math.round(W / 2.4));
+    for (const s of [1, -1]) { b.box(s * x, -0.8, 0, 2.4, 4.8, 6, M.stone, "#b88a78"); for (const [z, a] of [[3, 0], [-3, Math.PI]]) b.window(s * x, 2, z, a, { w: 1, h: 1.4, trim: "#e8dcd4", fine: f, seed: 10 }); }
+    b.box(0, 4, 0, W, 1.1, 6.8, M.plain, "#d8c4b8", { under: true }); b.box(0, 5.1, 0, W - 1.2, 0.4, 5.6, M.plain, "#5a5a9a");
+    for (let i = 0; i < n; i++) for (let j = 0; j < 2; j++) { const q = (W - 1.6) / n, x0 = -(W - 1.6) / 2 + i * q; b.quad([x0 + 0.1, 5.56, j * 2.6], [x0 + q - 0.1, 5.56, j * 2.6], [x0 + q - 0.1, 5.56, j * 2.6 - 2.4], [x0 + 0.1, 5.56, j * 2.6 - 2.4], M.plain, "#7a7ac8"); }
+    b.box(0, 3.2, 3.1, 1, 0.5, 0.3, M.lamp, "#ffd890"); b.lamp(0, 2, 3.6, 8); b.lamp(0, 2, -3.6, 8);
   },
   // the elder's great thatched hall
   elderhall(b, f, c) {
@@ -129,7 +132,7 @@ export const LANDMARKS = {
     if (o.dome) { b.drum(0, 8, 0, 3, 3, 2.4, M.stone, PALE, { seg: 18 }); b.dome(0, 10.4, 0, 3.2, 3.2, M.roof, "#7f94b0", { seg: 18 }); b.cone(0, 13.4, 0, 0.5, 2, GOLD, 8, M.plain); }
   },
   clock(b, f, c) { tower(b, f, 0, 0, 0, 4.4, 17, { wall: "#d8c8b0", teeth: false, roof: "#9a5a44", rh: 6 }); for (const a of [0, 1, 2, 3]) b.sub(0, 0, 0, (a * Math.PI) / 2, () => { b.drum; b.quad([-1.3, 13.4, 2.26], [1.3, 13.4, 2.26], [1.3, 16, 2.26], [-1.3, 16, 2.26], M.lamp, "#fff0c8"); f.box(0, 14.6, 2.32, 0.12, 1, 0.05, M.plain, DARK); f.box(0.32, 14.6, 2.32, 0.66, 0.12, 0.05, M.plain, DARK); }); },
-  gatehouse(b, f, c) { for (const s of [1, -1]) tower(b, f, s * 5.4, 0, 0, 4, 9, { wall: PALE, roof: "#6f7c92" }); b.box(0, 6, 0, 7, 3, 3, M.stone, PALE, { under: true, top: M.flag }); b.teeth(0, 9, 0, 7, 3, M.stone, PALE); flag(b, 0, 9, 0, 5, "#4a78b0"); },
+  gatehouse(b, f, c, { gap = 3.4 } = {}) { for (const s of [1, -1]) tower(b, f, s * (gap + 2.4), 0, 0, 4, 9, { wall: PALE, roof: "#6f7c92" }); b.box(0, 6, 0, gap * 2 + 1.4, 3, 3, M.stone, PALE, { under: true, top: M.flag }); b.teeth(0, 9, 0, gap * 2 + 1.4, 3, M.stone, PALE); flag(b, 0, 9, 0, 5, "#4a78b0"); },
   canalBridge(b, f, c) {
     // a high arch, so the ships can pass
     const n = 14, L = 23, up = (t) => 0.1 + Math.sin(t * Math.PI) * 5.2;
@@ -146,7 +149,7 @@ export const LANDMARKS = {
   flowerfield(b, f, c, o) {
     // ribbons of colour laid over the slope in rings
     const hues = ["#e85a7a", "#f2c040", "#f6f2f4", "#b070d8", "#f08a4a", "#7a8ae8", "#f4a0c0"], R = o.r;
-    for (let i = -R; i <= R; i += 1.05) for (let j = -R; j <= R; j += 1.05) { const d = Math.hypot(i, j * 1.15), a = Math.atan2(j, i); if (d > R - 1 || d < 1.5 || Math.abs(i) < 1.9 || Math.abs((d + Math.sin(a * 3) * 1.6) % 5.4) < 1) continue; const w = b.at(i, 0, j), y = c.land.heightAt(w[0], w[2]); if (c.busy(w[0], w[2])) continue; const h = hues[Math.floor((d + Math.sin(a * 3) * 1.6) / 5.4 + 40) % 7]; b.box(i, y - b.o[1] - 0.2, j, 0.95, 0.45 + ((i * 13 + j * 7) & 3) * 0.05, 0.95, M.hedge, "#5a8a3a", { top: M.plain, topHex: shade(h, 0.9 + (Math.abs(Math.round(i * 5 + j * 3)) % 4) * 0.05) }); }
+    for (let i = -R; i <= R; i += 1.05) for (let j = -R; j <= R; j += 1.05) { const d = Math.hypot(i, j * 1.15), a = Math.atan2(j, i); if (d > R - 1 || d < 1.5 || Math.abs((d + Math.sin(a * 3) * 1.6) % 5.4) < 1) continue; const w = b.at(i, 0, j), y = c.land.heightAt(w[0], w[2]); if (c.busy(w[0], w[2], 1.45)) continue; const h = hues[Math.floor((d + Math.sin(a * 3) * 1.6) / 5.4 + 40) % 7]; b.box(i, y - b.o[1] - 0.2, j, 0.95, 0.45 + ((i * 13 + j * 7) & 3) * 0.05, 0.95, M.hedge, "#5a8a3a", { top: M.plain, topHex: shade(h, 0.9 + (Math.abs(Math.round(i * 5 + j * 3)) % 4) * 0.05) }); }
   },
   florist(b, f, c) { hallOf(b, f, 0, 0, 0, 8, 6, 3.4, { roof: "#b84a66", wall: "#f6ead8", rh: 3 }); f.door(0, 0, 3, 0, { w: 1.6, hex: "#5a8a4a" }); for (const s of [1, -1]) flowerbed(f, s * 3, 4.2, 2.6, 1.4, ["#e85a7a", "#f2c040", "#b070d8"]); },
   mine(b, f, c) {
@@ -208,11 +211,18 @@ export const LANDMARKS = {
     b.drum(0, -5, 0, 8, 7, 6, M.stone, GREY, { seg: 22, cap: M.flag }); for (let s = 0; s < 5; s++) b.drum(0, 1 + s * 4.6, 0, 3.5 - s * 0.3, 3.2 - s * 0.3, 4.6, M.plain, s % 2 ? "#c8443c" : WHITE, { seg: 20 }); for (let s = 0; s < 4; s++) b.window(0, 4 + s * 4.6, 3.35 - s * 0.3, 0, { w: 0.7, h: 1.4, fine: f, seed: 30 });
     b.drum(0, 24, 0, 1.9, 3, 0.8, M.stone, PALE, { seg: 20 }); b.drum(0, 24.8, 0, 3, 3, 0.2, M.stone, PALE, { seg: 20, cap: M.flag }); b.drum(0, 25, 0, 1.5, 1.5, 2.6, M.lamp, "#fff2c8", { seg: 14 }); b.cone(0, 27.6, 0, 2.3, 2.2, "#c8443c", 18); b.drum(0, 25, 0, 2.9, 2.9, 0.9, M.plain, DARK, { seg: 14 }); c.beam(...b.at(0, 26.3, 0)); hallOf(b, f, 5, 1, 2, 5, 4, 3, { roof: "#c86a3c" }); f.door(0, 1, 3.5, 0);
   },
-  skywalk(b, f, c) {
-    // the raised ways between the roofs
-    const deck = (x0, z0, x1, z1) => { const L = Math.hypot(x1 - x0, z1 - z0), yaw = Math.atan2(x1 - x0, z1 - z0); b.sub((x0 + x1) / 2, 0, (z0 + z1) / 2, yaw, () => { b.box(0, 7.6, 0, 3.4, 0.5, L + 3.4, M.stone, "#e4d8c4", { top: M.wood, topHex: "#c89a5a", under: true }); for (const s of [1, -1]) { b.box(s * 1.6, 8.1, 0, 0.16, 0.9, L, M.plain, "#c8803c"); } for (let k = 0; k <= Math.floor(L / 9); k++) { const z = -L / 2 + 0.6 + (k * (L - 1.2)) / Math.floor(L / 9); for (const s of [1, -1]) b.box(s * 1.1, -2, z, 0.7, 9.7, 0.7, M.stone, "#d8ccba"); } }); };
-    deck(-46, -38, 18, -38); deck(18, -38, 26, 26); deck(-46, -38, -46, 26); deck(-18, -38, -18, 8); deck(-46, 8, 22, 8); for (const [x, z] of [[-46, -38], [18, -38], [-18, 8], [26, 26]]) { b.box(x, -1, z, 5, 9.6, 5, M.stone, "#e4d8c4", { top: M.flag }); lampAt(b, x + 1.6, 8.6, z + 1.6); }
-    for (let k = 0; k < 6; k++) b.box(26, -0.4 + k * 0, 30 + k * 1.3, 3, 8 - k * 1.4, 1.32, M.stone, PALE, { top: M.flag });
+  skywalk(b, f, c, { decks = [], posts = [], stair }) {
+    // the raised ways over the streets, on posts at the kerbs (the bake finds their places)
+    const top = 7.6, W = 3.2;
+    decks.forEach(([x0, z0, x1, z1], n) => {
+      const L = Math.hypot(x1 - x0, z1 - z0), yaw = Math.atan2(x1 - x0, z1 - z0), more = n + 1 < decks.length ? W : 0;
+      b.sub((x0 + x1) / 2, 0, (z0 + z1) / 2, yaw, () => { b.box(0, top + n * 0.012, more / 4, W, 0.5, L + more / 2, M.stone, "#e4d8c4", { top: M.wood, topHex: "#c89a5a", under: true }); for (const s of [1, -1]) b.box(s * (W / 2 - 0.1), top + 0.5, 0, 0.16, 0.9, L - W, M.plain, "#c8803c"); });
+    });
+    for (const [x0, z0, x1, z1] of posts) {
+      for (const [x, z] of [[x0, z0], [x1, z1]]) b.box(x, -2, z, 0.6, top + 2, 0.6, M.stone, "#d8ccba");
+      const L = Math.hypot(x1 - x0, z1 - z0); b.sub((x0 + x1) / 2, top - 0.5, (z0 + z1) / 2, Math.atan2(x1 - x0, z1 - z0), () => b.box(0, 0, 0, 0.6, 0.5, L + 0.6, M.stone, "#d8ccba", { under: true }));
+    }
+    if (stair) b.sub(stair[0], 0, stair[1], stair[2], () => { b.box(0, -1, 0, 4, top + 1.45, 3, M.stone, "#e4d8c4", { top: M.flag }); for (let k = 0; k < 10; k++) b.box(0, -0.4, 1.8 + k * 0.72, 3, (top + 0.4) * (1 - (k + 0.6) / 10) + 0.4, 0.73, M.stone, PALE, { top: M.flag }); lampAt(b, 1.6, top + 0.45, -1.1); });
   },
   sunmirrors(b, f, c) { for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) { const x = (i - 1.5) * 4.2, z = (j - 1) * 5; b.box(x, 0, z, 0.3, 1.6, 0.3, M.plain, DARK); b.quad([x - 1.8, 0.9, z + 1.5], [x + 1.8, 0.9, z + 1.5], [x + 1.8, 3, z - 1.3], [x - 1.8, 3, z - 1.3], M.plain, "#2a4a8a"); f.quad([x - 1.8, 1.99, z + 0.12], [x + 1.8, 1.99, z + 0.12], [x + 1.8, 2.08, z], [x - 1.8, 2.08, z], M.plain, "#c8d8f0"); f.quad([x - 0.06, 0.94, z + 1.5], [x + 0.06, 0.94, z + 1.5], [x + 0.06, 3.04, z - 1.3], [x - 0.06, 3.04, z - 1.3], M.plain, "#c8d8f0"); } },
   arena() {},
@@ -230,7 +240,7 @@ export const LANDMARKS = {
   },
   windworks(b, f, c) {
     b.box(0, -0.5, 0, 13, 1, 10, M.flag, PALE); hallOf(b, f, 0, 0.5, 0, 9, 7, 4.6, { wall: "#e4dccc", roof: "#4a78a0" }); b.drum(0, 5, -0.4, 2.6, 2.6, 3, M.plain, WHITE, { seg: 16 }); b.dome(0, 8, -0.4, 2.7, 2.6, M.plain, "#a8d0e0"); f.door(0, 0.5, 3.5, 0, { w: 1.8, h: 2.6 });
-    for (const [x, z, h] of [[-26, 14, 15], [-14, 19, 13], [2, 20, 15], [17, 17, 13], [30, 12, 15], [-36, 6, 13], [40, 4, 12]]) { const w = b.at(x, 0, z), y = c.land.heightAt(w[0], w[2]); if (y < c.land.topAt(w[0], w[2]) - 0.1) continue; mill(b, f, c, x, y - b.o[1], z, -0.25 + (x % 5) * 0.06, h, "#4a78a0"); }
+    for (const [x, z, h] of [[-26, 27, 15], [-15, 7, 13], [2, 27, 15], [16, 6, 13], [30, 5, 15], [-28, 4, 13], [28, 27, 12]]) { const w = b.at(x, 0, z), y = c.land.heightAt(w[0], w[2]); if (y < c.land.topAt(w[0], w[2]) - 0.1) continue; mill(b, f, c, x, y - b.o[1], z, -0.25 + (x % 5) * 0.06, h, "#4a78a0"); }
   },
   span() {},
   // three furnace halls side by side, each with its stack

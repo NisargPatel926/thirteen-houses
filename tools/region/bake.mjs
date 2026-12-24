@@ -8,6 +8,9 @@ import { writeFileSync, mkdirSync } from "node:fs";
 import { deflateRawSync } from "node:zlib";
 import { hash2, valueNoise, fbm, clamp, lerp, smoothstep, Rng } from "../../src/util/rng.js";
 import * as P from "../../src/region/plan.js";
+import { layTown, straighten, strip, disc } from "./layout.mjs";
+import * as F from "./footprint.mjs";
+import { CANOPY } from "../../src/region/sizes.js";
 
 const { W, H, S, OX, OZ, SEA, tile } = P;
 const N = W * H;
@@ -110,10 +113,10 @@ function along(line, r, f) {
 const towns = P.TOWNS.map((t) => {
   const [x0, y0, x1, y1] = t.box, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, g = t.grow * P.TOWN_GROW, sh = t.shift ?? [0, 0];
   const f = ([x, y]) => tile([cx + sh[0] + (x - cx) * g, cy + sh[1] + (y - cy) * g]);
-  const a = f([x0, y0]), b = f([x1, y1]);
+  const a = f([x0, y0]), b = f([x1, y1]), net = straighten(t.streets, t.squares);
   return {
     ...t, f, box: [...a, ...b], centre: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], radius: Math.hypot(b[0] - a[0], b[1] - a[1]) / 2,
-    streets: t.streets.map(([w, ...pts]) => ({ w, pts: pts.map(f) })), squares: t.squares.map(([x, y, r]) => [...f([x, y]), r]),
+    streets: net.streets.map(([w, ...pts]) => ({ w, pts: pts.map(f) })), squares: net.squares.map(([x, y, r]) => [...f([x, y]), r]),
     marks: t.marks.map(([kind, x, y, turn, r, o]) => { const outside = x < x0 - 6 || y < y0 - 6 || x > x1 + 4 || y > y1 + 4; const at = outside && kind !== "sunmirrors" ? tile([x, y]) : f([x, y]); return { kind, x: at[0], z: at[1], turn, r, o: o ?? {} }; }),
     canal: t.canal && { w: t.canal.w, pts: t.canal.pts.map(f) },
   };
@@ -395,7 +398,7 @@ log("water");
 
 // ---- roads ---------------------------------------------------------------------------------------------------
 const roadD = new Float32Array(N).fill(99);
-const bridges = [], portals = [];
+const bridges = [], portals = [], roadLines = [];
 const nearestStreet = (x, z) => {
   let best = null;
   for (const t of towns) {
@@ -408,11 +411,27 @@ const nearestStreet = (x, z) => {
   }
   return best && best.d > 1 && best.d < 46 ? best.p : null;
 };
+/** Bring a road into the town it leads to by the end of a street, straight on, and not across the gardens. */
+const arrive = (pts, first) => {
+  const list = first ? pts.reverse() : pts, end = list.at(-1), t = towns.filter((q) => townDist(q, ...end) < 26).sort((p, q) => townDist(p, ...end) - townDist(q, ...end))[0];
+  let best = null;
+  if (t) {
+    const cut = list.length; let n = cut; while (n > 1 && townDist(t, ...list[n - 1]) < 9) n--;
+    const from = list[n - 1];
+    for (const s of t.streets) for (const [p, q] of [[s.pts[0], s.pts[1]], [s.pts.at(-1), s.pts.at(-2)]]) {
+      const L = Math.hypot(p[0] - q[0], p[1] - q[1]), u = [(p[0] - q[0]) / L, (p[1] - q[1]) / L], g = [p[0] + u[0] * 12, p[1] + u[1] * 12], k = idx(clamp(Math.round(g[0]), 0, W - 1), clamp(Math.round(g[1]), 0, H - 1));
+      if (townDist(t, ...g) < -9 || !land[k] || wet[k] < 2 || t.streets.some((o) => o !== s && o.pts.some((c, m) => m && Math.hypot(...[0, 1].map((x) => { const e = o.pts[m - 1], ex = c[0] - e[0], ez = c[1] - e[1], w = clamp(((g[0] - e[0]) * ex + (g[1] - e[1]) * ez) / (ex * ex + ez * ez)); return g[x] - e[x] - (x ? ez : ex) * w; })) < 9))) continue;
+      const dx = from[0] - g[0], dz = from[1] - g[1], d = Math.hypot(dx, dz), score = d + 22 * (1 - (dx * u[0] + dz * u[1]) / (d || 1)) - (t.marks.some((m) => m.kind.startsWith("gate") && Math.hypot(m.x - p[0], m.z - p[1]) < 26) ? 60 : 0);
+      if (!best || score < best.score) best = { score, p, g, n, u };
+    }
+    if (best && best.score < 170) { list.length = Math.max(1, best.n); while (list.length > 1 && (Math.hypot(list.at(-1)[0] - best.g[0], list.at(-1)[1] - best.g[1]) < 12 || ((list.at(-1)[0] - best.g[0]) * best.u[0] + (list.at(-1)[1] - best.g[1]) * best.u[1] < -1 && Math.hypot(list.at(-1)[0] - best.g[0], list.at(-1)[1] - best.g[1]) < 30))) list.pop(); list.push(best.g, best.p); }
+    else { best = null; const p = nearestStreet(...end); if (p) { list.push(p); best = { p }; } }
+  }
+  if (first) pts.reverse();
+  return best?.p;
+};
 for (const r of P.ROADS) {
-  const pts = r.pts.map(tile), a = nearestStreet(...pts[0]), b = nearestStreet(...pts.at(-1));
-  let off = 0;
-  if (a) { pts.unshift(a); off = 1; }
-  if (b) pts.push(b);
+  const pts = r.pts.map(tile), had = [...pts], b = arrive(pts, false), a = arrive(pts, true), kept = pts.findIndex((p) => had.includes(p)), off = kept - had.indexOf(pts[kept]);
   const line = smoothLine(pts, 1), M = line.length, y = new Float32Array(M), over = new Uint8Array(M);
   const deep = (n) => { const [x, z] = line[n], k = idx(Math.round(x), Math.round(z)); return h[k] < (wl[k] > -50 ? wl[k] : SEA) - 0.12; };
   const tun = r.tunnel ? [r.tunnel[0] + off, r.tunnel[1] + off] : null, under = (n) => tun && line[n][2] > tun[0] && line[n][2] < tun[1];
@@ -443,6 +462,7 @@ for (const r of P.ROADS) {
     if (!inTown || d < 3) h[k] = lerp(h[k], y[n], 1 - smoothstep(edge, edge + spread, d));
     if (d < 6) roadD[k] = Math.min(roadD[k], d);
   });
+  roadLines.push(line);
   for (let n = 0; n < M; n++) if (over[n]) {
     let e = n; while (e < M - 1 && over[e]) e++;
     const s = Math.max(0, n - 3), f = Math.min(M - 1, e + 3);
@@ -458,147 +478,62 @@ for (const r of P.ROADS) {
 }
 log(`roads: ${bridges.length} bridges, ${portals.length} portals`);
 
-// ---- streets ---------------------------------------------------------------------------------------------------
-// the ground a town is built on: flagstones between the houses of a city, swept sand in a mining town
-const floor = new Uint8Array(N);
-for (const t of towns) if (t.style.floor) {
-  const [kind, share] = t.style.floor;
-  townBox(t, 4, (x, z, k) => { if (townDist(t, x, z, -2) < 0 && valueNoise(x / 13, z / 13, 640) * 0.7 + valueNoise(x / 5, z / 5, 641) * 0.3 < 0.25 + share * 0.45 + (share >= 1 ? 1 : 0)) floor[k] = kind === "sand" ? T.ROAD : T.PAVE; });
-}
+// ---- towns: streets, landmarks, houses (layout.mjs) -------------------------------------------------------------
+const r2 = (v) => Math.round(v * 100) / 100;
+const flat = { heightAt: () => 0, topAt: () => 0, roadD: new Uint8Array(N).fill(255), idx: () => 0 };
+const laid = towns.map((t, n) => layTown(t, {
+  flat, tile, log, roads: roadLines, things: [...portals.map((p) => disc(p.x, p.z, 12.5, "tunnel")), ...bridges.map((b) => strip([b.a[0], b.a[2]], [b.b[0], b.b[2]], 2.6, "bridge", 1)), ...P.SITES.filter((q) => q.span).map((q) => strip(tile(q.span[0]), tile(q.span[1]), 8, "bridge", 4))],
+  water: (x, z) => { const k = idx(clamp(Math.round(x), 0, W - 1), clamp(Math.round(z), 0, H - 1)); return h[k] < (wl[k] > -50 ? wl[k] : SEA) - 0.1; }, edge: (x, z) => townDist(t, x, z),
+  dry: (x, z) => inside(Math.round(x), Math.round(z)) && wet[idx(Math.round(x), Math.round(z))] > 0.8,
+  ground: (x, z) => { const i = Math.round(x), j = Math.round(z), k = idx(i, j); return inside(i, j) && !!land[k] && wet[k] > 1.2 && inland[k] > 1.5 && townDist(t, i, j) < 1 && Math.abs(h[k] - t.level) < 1.1; },
+}, 1000 + n * 77));
+
 const paveD = new Float32Array(N).fill(-9); // how far inside the paving (negative: outside)
 const cliffy = (x, z) => Math.hypot(at(x + 1, z) - at(x - 1, z), at(x, z + 1) - at(x, z - 1)) / 2;
-const occ = new Uint8Array(N); // 1 street or square, 2 landmark, 3 house, 4 garden thing
+const dots = ([a, b]) => { const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.6); return Array.from({ length: n + 1 }, (_, k) => [lerp(a[0], b[0], k / n), lerp(a[1], b[1], k / n)]); };
+// the ground a town is built on: swept sand all through a mining town; in a city, flagstones from kerb to
+// doorstep and green courts behind the houses
+const floor = new Uint8Array(N), court = new Float32Array(N).fill(99);
+for (const t of towns) {
+  for (const s of t.streets) along(s.pts.slice(1).flatMap((b, k) => dots([s.pts[k], b])), s.w + 4, (k, d) => (court[k] = Math.min(court[k], d - s.w)));
+  for (const [x, z, r] of t.squares) along([[x, z]], r + 4, (k, d) => (court[k] = Math.min(court[k], d - r)));
+  if (!t.style.floor) continue;
+  const [kind] = t.style.floor;
+  townBox(t, 6, (x, z, k) => {
+    const e = townDist(t, x, z, -2);
+    if (kind === "sand") { if (e < 0) floor[k] = T.ROAD; } else if (court[k] < 2.2) floor[k] = T.PAVE;
+  });
+}
 for (const t of towns) {
   const paved = t.style.pave === "pave";
-  for (const s of t.streets) {
-    const line = smoothLine(s.pts, 0.7);
-    along(line, s.w + 4, (k, d) => {
-      if (wet[k] < 0.5) return;
-      if (paved) paveD[k] = Math.max(paveD[k], s.w - d); else roadD[k] = Math.min(roadD[k], Math.max(0, d - (s.w - 1.4)));
-      if (d < s.w + 0.7) occ[k] = 1;
-    });
-  }
-  for (const [x, z, r] of t.squares) along([[x, z]], r + 4, (k, d) => { if (wet[k] < 0.5) return; if (paved) paveD[k] = Math.max(paveD[k], r - d); else roadD[k] = Math.min(roadD[k], Math.max(0, d - r + 1.6)); if (d < r + 0.6) occ[k] = 1; });
-  for (const m of t.marks) if (m.r) along([[m.x, m.z]], m.r, (k) => { if (occ[k] !== 1) occ[k] = 2; });
+  for (const s of t.streets) along(s.pts.slice(1).flatMap((b, k) => dots([s.pts[k], b])), s.w + 4, (k, d) => {
+    if (wet[k] < 0.5) return;
+    if (paved) paveD[k] = Math.max(paveD[k], s.w - d); else roadD[k] = Math.min(roadD[k], Math.max(0, d - (s.w - 1.4)));
+  });
+  for (const [x, z, r] of t.squares) along([[x, z]], r + 4, (k, d) => { if (wet[k] < 0.5) return; if (paved) paveD[k] = Math.max(paveD[k], r - d); else roadD[k] = Math.min(roadD[k], Math.max(0, d - r + 1.6)); });
 }
-
-// ---- houses -----------------------------------------------------------------------------------------------------
-const r2 = (v) => Math.round(v * 100) / 100;
-let houseCount = 0;
-const outTowns = towns.map((t, ti) => {
-  const rng = new Rng(1000 + ti * 77), st = t.style, houses = [], lamps = [], props = [], trees = [];
-  const rect = (x, z, yaw, w, d, f) => {
-    const c = Math.cos(yaw), s = Math.sin(yaw);
-    for (let b = -d / 2; b <= d / 2 + 0.01; b += Math.min(0.8, d / 4)) for (let a = -w / 2; a <= w / 2 + 0.01; a += Math.min(0.8, w / 4)) if (f(Math.round(x + a * c + b * s), Math.round(z - a * s + b * c)) === false) return false;
-    return true;
-  };
-  const ok = (x, z, yaw, w, d) => rect(x, z, yaw, w, d, (i, j) => inside(i, j) && !occ[idx(i, j)] && land[idx(i, j)] && wet[idx(i, j)] > 1.2 && inland[idx(i, j)] > 1.5 && townDist(t, i, j) < 1 && Math.abs(h[idx(i, j)] - t.level) < 1.1);
-  const mark = (x, z, yaw, w, d, v) => rect(x, z, yaw, w, d, (i, j) => { if (inside(i, j)) occ[idx(i, j)] = v; });
-  const middle = (x, z) => clamp(1 - Math.hypot(x - t.centre[0], z - t.centre[1]) / t.radius);
-  const KINDS = { gable: 0, hip: 1, shop: 2, dome: 3, shed: 4, tower: 5, cottage: 6, arch: 7, row: 8 };
-  const choose = (z) => { // each town builds in its own way; an old one keeps its cottages at one end
-    if (st.domes && rng.next() < st.domes) return 3;
-    if (st.tall > 1 && rng.next() < 0.13) return 2;
-    let q = rng.next(), last = "gable";
-    if (st.north) { const f = (z - t.box[1]) / (t.box[3] - t.box[1]); if (f < st.north && rng.next() < 0.8) return 6; if (rng.next() < 0.7) return 5; }
-    for (const [k, w] of Object.entries(st.mix)) { last = k; if ((q -= w) < 0) break; }
-    return KINDS[last];
-  };
-  const build = (x, z, yaw, w, d, o = {}) => {
-    const near = middle(x, z), storeys = Math.max(1, Math.min(st.tall, Math.round(1 + (st.tall - 1) * (near * 0.85 + rng.next() * 0.6) - 0.2)));
-    const kind = o.kind ?? choose(z), flats = kind === 5 ? Math.max(2, storeys) : kind === 6 ? 1 : storeys;
-    houses.push([r2(x), r2(z), r2(at(x, z)), r2(yaw), r2(w), r2(d), o.storeys ?? flats, kind, rng.int(0, st.roofs.length - 1), rng.int(0, st.walls.length - 1), rng.int(0, 9999)]);
-    mark(x, z, yaw, w + (st.dense > 0.8 ? 0.2 : 1), d + 0.6, 3);
-    houseCount++;
-  };
-  // the two buildings every traveller looks for, an inn and a store, on a street near the middle
-  for (const kind of ["inn", "store"]) {
-    const [cx, cz] = t.squares[0] ?? t.centre, W0 = 9.5, D0 = 7.5;
-    let best = null, bd = 1e9;
-    for (const s of t.streets) {
-      const line = smoothLine(s.pts, 0.5);
-      for (let n = 12; n < line.length - 12; n += 3) for (const side of [1, -1]) {
-        const a = line[n - 4], b = line[n + 4], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = (-(b[1] - a[1]) / L) * side, nz = ((b[0] - a[0]) / L) * side;
-        const x = line[n][0] + nx * (s.w + 1.4 + D0 / 2), z = line[n][1] + nz * (s.w + 1.4 + D0 / 2), q = Math.hypot(x - cx, z - cz) + (nz > 0.5 ? 22 : Math.abs(nz) < 0.5 ? 9 : 0); // best facing the usual view
-        if (q < bd && ok(x, z, Math.atan2(-nx, -nz), W0, D0)) { bd = q; best = [x, z, Math.atan2(-nx, -nz)]; }
-      }
-    }
-    if (!best) { log(`${t.id}: no room for the ${kind}`); continue; }
-    mark(...best, W0 + 0.6, D0 + 0.6, 3);
-    t.marks.push({ kind, x: best[0], z: best[1], turn: (best[2] * 180) / Math.PI, r: 5.5 });
-  }
-  // fronts along the streets
-  const order = [...t.streets].sort((a, b) => b.w - a.w);
-  for (const s of order) {
-    const line = smoothLine(s.pts, 0.5), M = line.length;
-    for (const side of [1, -1]) {
-      let n = Math.floor(rng.next() * 6) + 2;
-      while (n < M - 2) {
-        const big = st.tall > 1, w = big ? rng.range(5, 8.4) : rng.range(5.6, 8), d = big ? rng.range(5.4, 7.6) : rng.range(5, 6.6);
-        const m = Math.min(M - 1, n + Math.round(w)), [x, z] = line[Math.min(M - 1, n + Math.round(w / 1))];
-        const a = line[Math.max(0, m - 3)], b = line[Math.min(M - 1, m + 3)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-        const nx = (-(b[1] - a[1]) / L) * side, nz = ((b[0] - a[0]) / L) * side;
-        const set = s.w + 0.9 + (st.dense > 0.75 ? 0.2 : rng.range(0.6, 2.2)), hx = x + nx * (set + d / 2), hz = z + nz * (set + d / 2);
-        const yaw = Math.atan2(-nx, -nz); // the front (+z) looks at the street
-        if (rng.next() < 0.45 + st.dense * 0.6 && ok(hx, hz, yaw, w, d)) {
-          build(hx, hz, yaw, w, d);
-          n += Math.round((w + (st.dense > 0.8 ? rng.range(0.3, 1.2) : rng.range(1.5, 6))) * 2);
-        } else n += 3;
-      }
-    }
-  }
-  // then the insides of the blocks
-  const bx = t.box, area = (bx[2] - bx[0]) * (bx[3] - bx[1]);
-  for (let q = 0; q < area * 0.12 * st.dense; q++) {
-    const x = rng.range(bx[0], bx[2]), z = rng.range(bx[1], bx[3]);
-    const w = rng.range(4.6, 7.4), d = rng.range(4.6, 6.6);
-    let dir = 0, best = 1e9;
-    for (const s of t.streets) for (let k = 0; k + 1 < s.pts.length; k++) {
-      const [ax, az] = s.pts[k], [cx, cz] = s.pts[k + 1], ex = cx - ax, ez = cz - az, u = clamp(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez));
-      const px = ax + ex * u - x, pz = az + ez * u - z, dd = Math.hypot(px, pz);
-      if (dd < best) { best = dd; dir = Math.atan2(px, pz); }
-    }
-    if (rng.next() < st.yards * 0.6 || !ok(x, z, dir, w + 1.4, d + 1.4)) continue;
-    build(x, z, dir, w, d, rng.next() < 0.18 ? { kind: 4, storeys: 1 } : {});
-  }
-  // lamps down both sides, turn about
-  for (const s of t.streets) {
-    const line = smoothLine(s.pts, 0.5);
-    for (let n = 8, q = 0; n < line.length - 4; n += st.dense > 0.7 ? 17 : 24, q++) {
-      const a = line[n - 2], b = line[n + 2], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, side = q % 2 ? 1 : -1;
-      const x = line[n][0] - ((b[1] - a[1]) / L) * side * (s.w + 0.15), z = line[n][1] + ((b[0] - a[0]) / L) * side * (s.w + 0.15), k = idx(Math.round(x), Math.round(z));
-      if (!inside(Math.round(x), Math.round(z)) || wet[k] < 0.8 || occ[k] > 1 || t.squares.some(([sx, sz, r]) => Math.hypot(sx - x, sz - z) < r - 0.5)) continue;
-      lamps.push([r2(x), r2(z), r2(Math.atan2(((b[1] - a[1]) / L) * side, (-(b[0] - a[0]) / L) * side))]);
-    }
-  }
-  for (const [x, z, r] of t.squares) for (let q = 0; q < 6; q++) { const a = q * 1.047 + 0.5; lamps.push([r2(x + Math.cos(a) * r), r2(z + Math.sin(a) * r), 0]); }
-  // squares: stalls, benches and barrels
-  const centreMarks = t.marks.filter((m) => m.r);
-  for (const [x, z, r] of t.squares) {
-    if (r < 5) continue;
-    const n = st.tall > 1 ? 5 : 3;
-    for (let q = 0; q < n; q++) {
-      const a = (q / n) * Math.PI * 2 + rng.range(0, 0.5), px = x + Math.cos(a) * r * 0.72, pz = z + Math.sin(a) * r * 0.72;
-      if (centreMarks.some((m) => Math.hypot(m.x - px, m.z - pz) < m.r + 1.2)) continue;
-      props.push([rng.next() < 0.68 ? "stall" : "bench", r2(px), r2(pz), r2(Math.atan2(x - px, z - pz)), rng.int(0, 99)]);
-    }
-  }
-  // gardens: trees, bushes and flowers in whatever is left, barrels by the walls
-  const greens = st.snow ? ["snowPine"] : st.palms ? ["palm", "palm", "bush"] : t.id === "floaroma" ? ["blossom", "bush", "blossom"] : ["oak", "birch", "gold", "bush", "autumn"];
-  for (let q = 0; q < area * 0.05; q++) {
-    const x = rng.range(bx[0] - 2, bx[2] + 2), z = rng.range(bx[1] - 2, bx[3] + 2), i = Math.round(x), j = Math.round(z);
-    if (!inside(i, j) || !land[idx(i, j)] || inland[idx(i, j)] < 2 || wet[idx(i, j)] < 1.6) continue;
-    let free = true;
-    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if (occ[idx(i + a, j + b)]) free = false;
-    if (!free) continue;
-    const pick = rng.next();
-    if (pick < 0.34) { trees.push([rng.pick(greens), r2(x), r2(z), r2(rng.range(0.7, 1.05))]); mark(x, z, 0, 2.4, 2.4, 4); }
-    else if (pick < 0.7) props.push([st.snow ? "scrubRose" : rng.pick(["flowers", "flowers", "scrubPink", "scrubViolet", "scrubWhite"]), r2(x), r2(z), r2(rng.range(0, 6)), rng.int(0, 99)]);
-    else if (pick < 0.86) { props.push([rng.pick(["barrel", "crate", "barrel", "cart", "woodpile"]), r2(x), r2(z), r2(rng.range(0, 6)), rng.int(0, 99)]); occ[idx(i, j)] = 4; }
-  }
-  return { id: t.id, level: t.level, centre: t.centre.map(r2), radius: r2(t.radius), box: t.box.map(r2), houses, lamps, props, trees, marks: t.marks.map((m) => ({ ...m, x: r2(m.x), z: r2(m.z), y: r2(at(m.x, m.z)), turn: r2((m.turn * Math.PI) / 180) })) };
+const outTowns = towns.map((t, n) => {
+  const { houses, lamps, props, trees } = laid[n];
+  for (const q of houses) q[2] = r2(at(q[0], q[1]));
+  return { id: t.id, level: t.level, centre: t.centre.map(r2), radius: r2(t.radius), box: t.box.map(r2), houses, lamps, props, trees, marks: t.marks.map((m) => ({ kind: m.kind, x: r2(m.x), z: r2(m.z), y: r2(at(m.x, m.z)), turn: Math.round(((m.turn * Math.PI) / 180) * 1e4) / 1e4, o: m.o })) };
 });
-log(`${houseCount} houses`);
+log(`${outTowns.reduce((n, t) => n + t.houses.length, 0)} houses`);
+
+// the lone houses beside the roads: on level ground, clear of the road, and looking at it
+const lone = P.LONE.map(([px, py, turn, roof, wall, snow]) => {
+  const [cx, cz] = tile([px, py]); let best = null;
+  for (let j = -26; j <= 26; j++) for (let i = -26; i <= 26; i++) {
+    const x = Math.round(cx) + i, z = Math.round(cz) + j; let lo = 1e9, hi = -1e9, road = 99, ok = true;
+    for (let b = -6; b <= 6 && ok; b += 2) for (let a = -6; a <= 6; a += 2) { const k = idx(x + a, z + b); if (!inside(x + a, z + b) || !land[k] || wet[k] < 2 || roadD[k] < 1.6 || towns.some((t) => townDist(t, x + a, z + b) < 7) || Math.hypot(a, b) < 5 && portals.some((p) => Math.hypot(p.x - x - a, p.z - z - b) < 9)) { ok = false; break; } lo = Math.min(lo, h[k]); hi = Math.max(hi, h[k]); road = Math.min(road, roadD[k]); }
+    if (!ok) continue;
+    const score = Math.hypot(i, j) + (hi - lo) * 6 + (road > 6 ? 5 : 0);
+    if (!best || score < best.score) best = { score, x, z };
+  }
+  if (!best) { log(`no ground for the lone house at ${px},${py}`); return null; }
+  const { x, z } = best; let face = null; // square to the nearest road
+  for (const line of roadLines) for (let k = 2; k + 2 < line.length; k++) { const d = Math.hypot(line[k][0] - x, line[k][1] - z); if (d < (face?.d ?? 22)) { const ex = line[k + 2][0] - line[k - 2][0], ez = line[k + 2][1] - line[k - 2][1], q = (line[k][0] - x) * -ez + (line[k][1] - z) * ex > 0 ? 1 : -1; face = { d, turn: Math.atan2(-ez * q, ex * q) }; } }
+  return { x, z, turn: face?.turn ?? (turn * Math.PI) / 180, roof, wall, snow };
+}).filter(Boolean);
 
 // ---- what grows and what lies on the ground ------------------------------------------------------------------------
 const type = new Uint8Array(N), biome = new Uint8Array(N), forest = new Uint8Array(N);
@@ -662,10 +597,38 @@ const enc16 = (f) => { // two bytes apart, each row as differences: packs far be
   for (let z = 0; z < H; z++) { let prev = 0; for (let x = 0; x < W; x++) { const v = f(idx(x, z)) & 65535, d = (v - prev) & 65535; prev = v; const q = d & 32768 ? ((~d << 1) | 1) & 65535 : (d << 1) & 65535; hi[idx(x, z)] = q >> 8; lo[idx(x, z)] = q & 255; } }
   return [hi, lo];
 };
+const sitesOut = sites.map((s) => ({ id: s.id, x: s.x, z: s.z, y: at(s.x, s.z), rect: s.rect, level: s.level, mark: s.mark && { kind: s.mark[0], ...(([x, z]) => ({ x, z, y: at(x, z) }))(s.id === "coronet" ? [s.x, s.z] : tile([s.mark[1], s.mark[2]])), turn: (s.mark[3] * Math.PI) / 180 } }));
+const loneOut = lone.map((q) => ({ ...q, y: at(q.x, q.z) }));
+
+// how much room there is round every tile before something built is met: what grows asks this first
+const room = new Uint8Array(N).fill(255);
+{
+  const ROOM = 6.3, seen = new Set(), view = { heightAt: at, topAt: (x, z) => { const k = idx(Math.floor(x), Math.floor(z)); return Math.max(at(x, z), wl[k] > -50 ? wl[k] : SEA); }, roadD: Uint8Array.from(roadD, (d) => Math.min(255, Math.round(d * 40))), idx: (x, z) => idx(Math.floor(x), Math.floor(z)) };
+  const near = (x, z, r = 0) => { for (let j = Math.ceil(z - ROOM); j <= z + ROOM; j++) for (let i = Math.ceil(x - ROOM); i <= x + ROOM; i++) if (inside(i, j)) { const v = Math.max(0, Math.round((Math.hypot(i - x, j - z) - r) * 40)), k = idx(i, j); if (v < room[k]) room[k] = v; } };
+  const lay = (s) => F.eachPoint(s.tris, 0.35, (x, z) => { const key = Math.round(z * 2) * 8192 + Math.round(x * 2); if (!seen.has(key)) { seen.add(key); near(Math.round(x * 2) / 2, Math.round(z * 2) / 2, 0.45); } });
+  // a bed of flowers leaves just so much room that nothing larger comes up in it
+  const meadow = (x, z, r) => { for (let j = Math.ceil(z - r); j <= z + r; j++) for (let i = Math.ceil(x - r); i <= x + r; i++) if (inside(i, j) && Math.hypot(i - x, j - z) <= r + 0.5) room[idx(i, j)] = Math.min(room[idx(i, j)], 62); };
+  outTowns.forEach((t, n) => {
+    for (const q of t.houses) lay(F.houseAt(q, towns[n].style));
+    for (const m of t.marks) if (m.kind !== "flowerfield") lay(F.markAt(m, view, tile));
+    for (const m of t.marks) if (m.kind === "flowerfield") meadow(m.x, m.z, m.o.r);
+    for (const [kind, x, z, yaw, seed] of t.props) if (F.BLOOM.test(kind)) near(x, z, 0.4); else lay(F.propAt(kind, x, at(x, z), z, yaw, seed));
+    for (const [x, z] of t.lamps) near(x, z, 0.3);
+    for (const [kind, x, z, s] of t.trees) near(x, z, CANOPY[kind] * s * 1.2);
+  });
+  for (const s of sitesOut) if (s.mark) if (s.mark.kind === "starmeadow") meadow(s.mark.x, s.mark.z, 14); else lay(F.markAt(s.mark, view, tile));
+  for (const q of loneOut) lay(F.loneAt(q, at));
+  for (const b of bridges) lay(F.bridgeAt(b));
+  for (const p of portals) lay(F.portalAt(p));
+  const long = P.SITES.find((s) => s.span), A = tile(long.span[0]), Z = tile(long.span[1]);
+  lay(F.spanAt(view, [A[0], long.span[0][2], A[1]], [Z[0], long.span[1][2], Z[1]]));
+  for (let k = 0; k < N; k++) room[k] = Math.min(room[k], roadD[k] < 6 ? roadD[k] * 40 : 255, paveD[k] > -6 ? Math.max(0, 0.6 - paveD[k]) * 40 : 255);
+}
+log("room to grow");
 const parts = [
   ...enc16((k) => Math.round((h[k] + 20) * 100)), ...enc16((k) => (wl[k] > -50 ? Math.round((wl[k] + 20) * 100) : 0)),
   type.map((t, k) => t | (biome[k] << 4)), forest, flow,
-  Uint8Array.from(roadD, (d) => Math.min(255, Math.round(d * 40))), Uint8Array.from(paveD, (d) => clamp(Math.round((d + 2) * 50), 0, 255)), lava,
+  Uint8Array.from(roadD, (d) => Math.min(255, Math.round(d * 40))), Uint8Array.from(paveD, (d) => clamp(Math.round((d + 2) * 50), 0, 255)), lava, room,
 ];
 const all = new Uint8Array(N * parts.length);
 parts.forEach((p, i) => all.set(p, i * N));
@@ -678,11 +641,11 @@ head.write("glTF", 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + json.le
 jh.writeUInt32LE(json.length, 0); jh.write("JSON", 4); bh.writeUInt32LE(bin.length, 0); bh.writeUInt32LE(0x004e4942, 4);
 mkdirSync(new URL("../../public/region/", import.meta.url), { recursive: true });
 writeFileSync(new URL("../../public/region/land.glb", import.meta.url), Buffer.concat([head, jh, json, bh, bin]));
-const round = (o) => JSON.parse(JSON.stringify(o, (_, v) => (typeof v === "number" ? r2(v) : v)));
+const round = (o) => JSON.parse(JSON.stringify(o, (key, v) => (typeof v === "number" ? (key === "turn" ? Math.round(v * 1e4) / 1e4 : r2(v)) : v)));
 const places = {
   towns: outTowns, bridges, portals,
-  sites: sites.map((s) => ({ id: s.id, x: s.x, z: s.z, y: at(s.x, s.z), rect: s.rect, level: s.level, mark: s.mark && { kind: s.mark[0], ...(([x, z]) => ({ x, z, y: at(x, z) }))(s.id === "coronet" ? [s.x, s.z] : tile([s.mark[1], s.mark[2]])), turn: (s.mark[3] * Math.PI) / 180 } })),
-  lone: P.LONE.map(([x, y, turn, roof, wall, snow]) => { const [a, b] = tile([x, y]); return { x: a, z: b, y: at(a, b), turn: (turn * Math.PI) / 180, roof, wall, snow }; }),
+  sites: sitesOut,
+  lone: loneOut,
   spots: { volcano: [...volcano, P.CONES[1].level] },
 };
 writeFileSync(new URL("../../public/region/places.json", import.meta.url), JSON.stringify(round(places)));
@@ -698,7 +661,7 @@ if (pv > 0) {
     const k = idx(x, z), w = wl[k] > -50 ? wl[k] : SEA;
     let c = h[k] < w ? [40, 110 - clamp((w - h[k]) * 8, 0, 60), 170] : C[type[k]] ?? [255, 0, 255];
     if (lava[k] && h[k] < w) c = [255, 90, 0];
-    if (h[k] >= w) { if (paveD[k] > 0) c = [200, 190, 180]; else if (roadD[k] < 1.5) c = [210, 170, 110]; if (occ[k] === 3) c = [170, 60, 50]; if (occ[k] === 2) c = [150, 60, 160]; }
+    if (h[k] >= w) { if (paveD[k] > 0) c = [200, 190, 180]; else if (roadD[k] < 1.5) c = [210, 170, 110]; if (room[k] === 0) c = [170, 60, 50]; }
     const l = clamp(0.85 + (at(x - 1, z - 1) - at(x + 1, z + 1)) * -0.16, 0.35, 1.4);
     for (let i = 0; i < 3; i++) out[k * 3 + i] = clamp(c[i] * (h[k] < w ? 1 : l), 0, 255);
   }

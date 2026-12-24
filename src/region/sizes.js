@@ -1,0 +1,3 @@
+// How far each plant of the kit reaches from its trunk, at scale 1: what must be free around it.
+export const CANOPY = { oak: 1.94, oakVine: 1.96, lean: 2.8, birch: 1.62, autumn: 1.89, gold: 1.58, blossom: 2.06, pine: 1.49, boreal: 1.47, snowPine: 1.51, cypress: 0.83, dead: 1.67, ember: 1.64, palm: 1.9, bush: 0.83, goldBush: 1.09 };
+export const GROWTH = { tuft: 0.5, tuftDry: 0.4, tuftFrost: 0.41, flowers: 0.33, scrubWhite: 0.64, scrubPink: 0.61, scrubViolet: 0.56, scrubRose: 0.56, rock: 0.96, rockSnow: 0.96, rockDark: 0.96, rockRed: 0.97, crag: 2.06, cragSnow: 2.06, cragDark: 2.06, cragRed: 1.83, cairn: 1.19, stump: 0.48, log: 0.81, mushroom: 0.2, brush_green: 0.62, brush_dry: 0.74, bush: 0.83, goldBush: 1.09 };

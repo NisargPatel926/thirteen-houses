@@ -43,7 +43,7 @@ async function start() {
   layGlow(places.lamps);
   progress(0.8); await breathe();
   ENV.nearR.value = small ? 58 : 128;
-  const forest = new Forest({ land, kit, scene, renderer, extra: places.trees, busy: (x, z) => places.busy(x, z) });
+  const forest = new Forest({ land, kit, scene, renderer, extra: places.trees, busy: (x, z, r) => land.roomAt(x, z) < r });
   progress(0.92); await breathe();
   const sky = new Sky(scene, land), weather = new Weather(scene, small), life = new Life({ scene, land, places, small });
   const rig = new Rig(camera, land, canvas), sound = new Sound(), airs = new WeatherSound(sound);

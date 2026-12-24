@@ -33,7 +33,11 @@ either side of one great range, with a day and night cycle and weather.
 - `npm run dev`, then open `/region.html`. Drag to move, scroll or pinch to zoom, right-drag (or two fingers) to look around.
 - Everything about the place (coasts, ranges, rivers, roads, towns, their names, colours and building types) is
   data in `src/region/plan.js`. After changing it, run `npm run region` to bake `public/region/` again (about 30 s).
-- `tools/region/bake.mjs` raises and erodes the land and lays out the streets; `src/region/` draws it.
+- `tools/region/bake.mjs` raises and erodes the land; `tools/region/layout.mjs` lays out each town (streets, then
+  landmarks, lanes, rows of houses, yards), trying the real outline of everything against what already stands;
+  `src/region/` draws it.
+- `npm run region:check` measures the finished region and lists anything standing in anything else: houses on
+  streets, trees through roofs or bridges, and so on. `npm test` runs it too, and it must find nothing.
 
 ## How it's built
 

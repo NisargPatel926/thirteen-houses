@@ -181,6 +181,11 @@ export function prop(f, kit, kind, x, y, z, yaw, seed) {
     for (let k = 0; k < 6; k++) f.quad([-1.6 + k * 0.533, 2.2, 1], [-1.067 + k * 0.533, 2.2, 1], [-1.067 + k * 0.533, 2.85, -0.9], [-1.6 + k * 0.533, 2.85, -0.9], M.plain, k % 2 ? "#f6efe0" : a);
     for (let k = 0; k < 9; k++) f.box(-1.05 + (k % 5) * 0.52, 0.95, k < 5 ? 0.25 : -0.2, 0.34, 0.2 + r.next() * 0.12, 0.3, M.plain, r.pick(["#d8523c", "#e8a030", "#7aa83c", "#e8d8a0", "#a85a8a", "#c87a3a"]));
     f.lamp(0, 2, 0.4, 4);
+  } else if (kind === "fence") { // a paling, seed/100 long
+    const L = seed / 100, n = Math.max(1, Math.round(L / 0.62)), hex = r.pick(["#e8e0d0", "#c8a878", "#d8cbb4"]);
+    for (const h of [0.34, 0.78]) f.box(0, h, 0, L, 0.1, 0.08, M.wood, hex);
+    for (let k = 0; k <= n; k++) f.box((k / n - 0.5) * L, -0.2, 0, k % 4 ? 0.13 : 0.2, k % 4 ? 1.24 : 1.4, 0.13, M.wood, hex);
+  } else if (kind === "path") { const L = seed / 100, n = Math.max(1, Math.round(L / 0.95)); for (let k = 0; k < n; k++) f.box((k % 2 ? 0.07 : -0.07), -0.2, ((k + 0.5) / n - 0.5) * L, 1.15 + (k % 3) * 0.08, 0.27, L / n - 0.12, M.flag, "#c4b8a4");
   } else if (kind === "bench") f.model(P.pBench[0], 0, 0, 0, 0, 1.15, M.wood, "#9a7048");
   else if (kind === "barrel") { for (let k = 0; k < 1 + (seed % 3); k++) f.model(P.pBarrel[0], (k % 2) * 0.95, 0, k > 1 ? 0.9 : 0, 0, 1.1, M.wood, "#8a5e3c"); }
   else if (kind === "crate") { f.box(0, 0, 0, 0.95, 0.9, 0.95, M.wood, "#a87e52"); f.box(0.9, 0, 0.35, 0.75, 0.7, 0.75, M.wood, "#96704a"); if (seed % 2) f.box(0.2, 0.9, 0.1, 0.7, 0.65, 0.7, M.wood, "#b08a5c"); }
@@ -201,4 +206,11 @@ export function lampPost(b, x, y, z, yaw) {
   b.box(0, -0.2, 0, 0.42, 0.45, 0.42, M.stone, "#8a8078"); b.box(0, 0.2, 0, 0.14, 2.7, 0.14, M.plain, "#2e2a30");
   b.box(0, 2.9, 0, 0.36, 0.46, 0.36, M.lamp, "#ffb45a"); b.hip(0, 3.36, 0, 0.36, 0.36, 0.3, "#2e2a30", { over: 0.12, m: M.plain });
   b.lamp(0, 3, 0, 6.5);
+}
+
+/** One of the small houses beside the country roads, with a lamp at its corner. */
+export function lone(b, f, q, at) {
+  house(b, f, [q.x, q.z, at(q.x, q.z), q.turn, 7, 6, 1, 0, 0, 0, Math.round(q.x * 7) % 999], { roofs: [q.roof], walls: [q.wall], dense: 0.4, chimneys: true, snow: q.snow });
+  const c = Math.cos(q.turn), s = Math.sin(q.turn), x = q.x + 4.9 * c + 3 * s, z = q.z - 4.9 * s + 3 * c;
+  lampPost(b, x, at(x, z), z, q.turn);
 }
